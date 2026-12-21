@@ -1,6 +1,6 @@
 // ITEJAHAT ONE service worker: lets the app open and work offline.
 // Bump VERSION on every release so devices pick up the new files.
-const VERSION = 'itejahat-one-v1.3.1';
+const VERSION = 'itejahat-one-v2.0.0';
 const CORE = [
   './',
   './index.html',
@@ -10,6 +10,11 @@ const CORE = [
   './icon-192.png',
   './icon-512.png',
   './modules/drivers/index.html',
+  './modules/finance/index.html',
+  './modules/hr/index.html',
+  './assets/ui.css',
+  './assets/core.js',
+  './assets/art.js',
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ];
 

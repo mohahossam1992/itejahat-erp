@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="../../manifest.webmanifest"><meta name="theme-color" content="#454f94"><link rel="icon" href="../../icon.svg">
+<title>المالية والمحاسبة - اتجاهات للتوصيل</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/ui.css">
+<style>
+.dbars{display:flex;align-items:flex-end;gap:14px;height:200px;padding:10px 4px 0}
+.dbars .m{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end;font-size:12px;color:var(--mute)}
+.dbars .pair{display:flex;gap:4px;align-items:flex-end;height:100%;width:100%;justify-content:center}
+.dbars i{display:block;width:42%;max-width:26px;border-radius:5px 5px 0 0;animation:rise .7s ease-out;transform-origin:bottom}
+.dbars i.r{background:linear-gradient(var(--acc),#8fd39a)}.dbars i.c{background:linear-gradient(var(--band),var(--bar))}
+@keyframes rise{from{transform:scaleY(0)}}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--mute)}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:4px;vertical-align:-1px}
+.pl td:first-child{white-space:nowrap}.pl tr.h td{font-weight:700;background:var(--panel);color:var(--band)}.pl tr.t td{font-weight:700;border-top:2px solid var(--line)}.pl tr.np td{font-weight:700;background:var(--accsoft);color:var(--accdeep);font-size:16px}.pl tr.np.neg td{background:#fff4f3;color:#b8423e}
+.box{display:grid;grid-template-columns:4em 1fr auto auto;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}.box b{color:var(--band)}.box.tot{background:var(--bandsoft);font-weight:700}
+.m-ok{color:var(--ok)}.m-no{color:var(--bad)}
+</style>
+</head>
+<body>
+<header><div class="hin">
+ <div class="top">
+  <div class="brand"><img src="../../logo.png" alt="Itejahat Delivery Services"><span class="vr"></span><div><h1 id="title"></h1><div class="sub" id="sub"></div></div></div>
+  <div class="navbtns"><button id="back" title="رجوع">→ رجوع</button><a href="../../">الرئيسية</a><a href="../drivers/">السائقين</a><a href="../hr/">الموارد البشرية</a></div>
+ </div>
+ <nav id="nav" aria-label="أقسام المالية"></nav>
+</div></header>
+<main id="view"></main>
+<div id="ov" role="dialog" aria-modal="true"><div id="md"></div></div>
+<div id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="../../assets/art.js"></script>
+<script src="../../assets/core.js"></script>
+<script>
+{
+const {$,esc,p2,today,num,fm,money,uid,daysIn,addMonth,monthName,toast,load,save,drivers,exportX,parseDate,readSheet,openModal,closeModal,ask,F,SEL,shell,daysBetween,saveFile}=CORE;
+const KEY='itejahat-finance-v1';
+const DEF={income:{},expenses:{},bank:{},cfg:{emirate:'دبي',fuelVatIncl:'yes',vehRent:'yes',opening:0,vatStart:1,vatLen:3}};
+let FD=load(KEY,DEF);
+const persist=()=>{save(KEY,FD);draw()};
+const UI={month:today().slice(0,7),year:today().slice(0,4),bankF:'all',vatFrom:''};
+const EMIRATES=['أبوظبي','دبي','الشارقة','عجمان','أم القيوين','رأس الخيمة','الفجيرة'];
+const CATS=['سكن السائقين','تأشيرات وإقامات','تأمين صحي','تأمين المركبات','ترخيص المركبات','رواتب الإدارة والموظفين','إيجار المكتب','اتصالات وإنترنت','مخالفات مدفوعة للجهات','صيانة وقطع غيار (خارج وحدة السائقين)','رسوم بنكية','تسويق','رسوم حكومية','مصاريف أخرى'];
+const NOVAT=new Set(['تأشيرات وإقامات','رواتب الإدارة والموظفين','مخالفات مدفوعة للجهات','رسوم حكومية']);
+
+/* ---------- data from the drivers module ---------- */
+function month(ym){
+ const D=drivers(),c=FD.cfg,r={ym,rev:{},revVat:0,otherInc:0,otherIncVat:0,payroll:0,recovered:0,payNet:0,fuel:0,fuelVat:0,maint:0,maintVat:0,vehRent:0,exp:{},expVat:0,closed:false,invoices:[]};
+ for(const i of Object.values(D.invoices||{}))if(i.no&&i.ym===ym){r.rev[i.platform]=(r.rev[i.platform]||0)+num(i.sub);r.revVat+=num(i.vat);r.invoices.push(i)}
+ const cl=(D.closings||{})[ym];
+ if(cl&&cl.status==='approved'){const t=cl.totals||{};r.closed=true;r.payroll=num(t.basic)-num(t.absDed)+num(t.comm)+num(t.plus);r.recovered=num(t.ded);r.payNet=num(t.net)}
+ const k=c.fuelVatIncl==='yes'?5/105:0;
+ for(const f of Object.values(D.fuel||{}))if(f.ym===ym)for(const e of f.entries||[]){const a=num(e.amount),v=a*k;if(e.kind==='وقود'){r.fuel+=a-v;r.fuelVat+=v}else{r.maint+=a-v;r.maintVat+=v}}
+ const active=Object.values(D.att||{}).some(x=>x.ym===ym)||Object.values(D.fuel||{}).some(x=>x.ym===ym)||!!cl;
+ if(c.vehRent==='yes'&&active)for(const v of Object.values(D.vehicles||{}))r.vehRent+=num(v.rent);
+ for(const x of Object.values(FD.income))if(String(x.date).slice(0,7)===ym){r.otherInc+=num(x.net);r.otherIncVat+=num(x.vat)}
+ for(const x of Object.values(FD.expenses))if(String(x.date).slice(0,7)===ym){r.exp[x.cat]=(r.exp[x.cat]||0)+num(x.net);if(x.rec!=='no')r.expVat+=num(x.vat)}
+ r.revTotal=Object.values(r.rev).reduce((a,b)=>a+b,0)+r.otherInc+r.recovered;
+ r.cos=r.payroll+r.fuel+r.maint+r.vehRent;
+ r.opex=Object.values(r.exp).reduce((a,b)=>a+b,0);
+ r.profit=r.revTotal-r.cos-r.opex;
+ return r;
+}
+const last=(n,ym=UI.month)=>Array.from({length:n},(_,i)=>addMonth(ym,i-n+1));
+
+/* ---------- views ---------- */
+const V={};
+const monthBar=()=>`<button data-act="mprev" aria-label="الشهر السابق">›</button><input type="month" id="mPick" value="${UI.month}" aria-label="الشهر"><button data-act="mnext" aria-label="الشهر التالي">‹</button>`;
+V.overview=()=>{
+ const r=month(UI.month),six=last(6).map(month),mx=Math.max(1,...six.map(x=>Math.max(x.revTotal,x.cos+x.opex)));
+ const unmatched=Object.values(FD.bank).filter(b=>!b.match).length;
+ const costs=[['رواتب السائقين',r.payroll],['وقود',r.fuel],['صيانة',r.maint],['إيجار المركبات',r.vehRent],...Object.entries(r.exp)].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);const cm=Math.max(1,...costs.map(x=>x[1]));
+ const margin=r.revTotal?r.profit/r.revTotal*100:0;
+ return `<div class="hero"><div><h2>${r.revTotal?`${r.profit>=0?'ربح':'خسارة'} ${money(Math.abs(r.profit))} د.إ في ${monthName(UI.month)}`:'لوحة المالية'}</h2><p class="lead" style="margin:0">الإيراد من فواتير المنصات، والتكاليف من رواتب السائقين المعتمدة والوقود والمصروفات المسجلة هنا</p><div class="bar" style="margin:14px 0 0">${monthBar()}</div></div><div class="art">${ART.money(220)}</div></div>
+ ${!r.closed?`<div class="note warn">رواتب ${monthName(UI.month)} لم تُعتمد بعد في وحدة السائقين، فتكلفة الرواتب صفر حتى الاعتماد.</div>`:''}
+ <div class="kpis">
+  <div class="kpi"><span class="ic">💰</span><b>${money(r.revTotal)}</b><span>إجمالي الإيرادات</span></div>
+  <div class="kpi"><span class="ic">🛵</span><b>${money(r.cos)}</b><span>تكلفة الخدمة (سائقون ومركبات)</span></div>
+  <div class="kpi"><span class="ic">🏢</span><b>${money(r.opex)}</b><span>مصروفات تشغيل</span></div>
+  <div class="kpi ${r.profit>=0?'good':'hot'}"><span class="ic">📈</span><b>${money(r.profit)}</b><span>صافي الربح · هامش ${fm(margin,1)}%</span></div>
+  <div class="kpi"><span class="ic">🧾</span><b>${money(r.revVat+r.otherIncVat-r.expVat-r.fuelVat-r.maintVat)}</b><span>ضريبة مستحقة عن الشهر</span></div>
+  <div class="kpi${unmatched?' hot':''}"><span class="ic">🏦</span><b>${unmatched}</b><span>حركة بنكية غير مطابقة</span></div>
+ </div>
+ <div class="grid2">
+  <div class="card"><h3>الإيرادات مقابل التكاليف — آخر 6 أشهر</h3><div class="legend"><span><i style="background:var(--acc)"></i>الإيرادات</span><span><i style="background:var(--band)"></i>التكاليف</span></div>
+   <div class="dbars">${six.map(x=>`<div class="m" title="${esc(monthName(x.ym))}: إيراد ${money(x.revTotal)} · تكلفة ${money(x.cos+x.opex)}"><div class="pair"><i class="r" style="height:${x.revTotal/mx*100}%"></i><i class="c" style="height:${(x.cos+x.opex)/mx*100}%"></i></div>${esc(x.ym.slice(5))}/${esc(x.ym.slice(2,4))}</div>`).join('')}</div></div>
+  <div class="card"><h3>أين تذهب التكاليف — ${monthName(UI.month)}</h3>${costs.length?costs.map((x,i)=>`<div class="hb"><span>${esc(x[0])}</span><div class="tr"><i class="${['','g','o','a'][i%4]}" style="width:${x[1]/cm*100}%"></i></div><em>${money(x[1])}</em></div>`).join(''):`<div class="empty">${ART.empty(140)}لا توجد تكاليف مسجلة</div>`}</div>
+ </div>`;
+};
+V.income=()=>{
+ const r=month(UI.month),list=Object.entries(FD.income).map(([id,x])=>({id,...x})).filter(x=>String(x.date).slice(0,7)===UI.month).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ return `<h2>الإيرادات — ${monthName(UI.month)}</h2><p class="lead">فواتير المنصات تأتي تلقائيًا من وحدة السائقين، وتُسجَّل هنا الإيرادات الأخرى</p>
+ <div class="bar">${monthBar()}<span class="grow"></span><button class="pri" data-act="addInc">+ إيراد آخر</button></div>
+ <div class="card"><h3>فواتير المنصات الصادرة</h3>${r.invoices.length?`<div class="scroll"><table class="stack"><thead><tr><th>الفاتورة</th><th>المنصة</th><th class="n">قبل الضريبة</th><th class="n">الضريبة</th><th class="n">الإجمالي</th><th class="n">المحصّل</th><th>الحالة</th></tr></thead><tbody>${r.invoices.map(i=>{const d=num(i.total)-num(i.received);return `<tr><td>${esc(i.no)}</td><td>${esc(i.platform)}</td><td class="n">${money(i.sub)}</td><td class="n">${money(i.vat)}</td><td class="n"><b>${money(i.total)}</b></td><td class="n">${money(i.received)}</td><td><span class="pill ${d<=.009?'p-ok':num(i.received)>0?'p-warn':'p-mute'}">${d<=.009?'محصّلة':num(i.received)>0?'جزئية':'غير محصّلة'}</span></td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty">${ART.empty(140)}لا توجد فواتير صادرة لهذا الشهر. أصدرها من <a href="../drivers/#invoices">وحدة السائقين ← فواتير المنصات</a>.</div>`}</div>
+ <div class="card"><h3>إيرادات أخرى</h3>${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>المصدر</th><th>البيان</th><th class="n">الصافي</th><th class="n">الضريبة</th><th class="n">الإجمالي</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.source)}</td><td>${esc(x.desc)}</td><td class="n">${money(x.net)}</td><td class="n">${money(x.vat)}</td><td class="n"><b>${money(num(x.net)+num(x.vat))}</b></td><td><div class="r"><button class="lnk" data-act="editInc" data-id="${esc(x.id)}">تعديل</button><button class="lnk del" data-act="delInc" data-id="${esc(x.id)}">حذف</button></div></td></tr>`).join('')}</tbody></table></div>`:'<div class="sm">لا توجد إيرادات أخرى لهذا الشهر</div>'}</div>
+ ${r.recovered?`<div class="note">مسترد من السائقين عبر خصومات الرواتب المعتمدة: <b>${money(r.recovered)}</b> د.إ (يظهر كإيراد آخر في قائمة الأرباح والخسائر).</div>`:''}`;
+};
+V.expenses=()=>{
+ const r=month(UI.month),list=Object.entries(FD.expenses).map(([id,x])=>({id,...x})).filter(x=>String(x.date).slice(0,7)===UI.month).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ const tot=list.reduce((a,x)=>a+num(x.net),0),vat=list.reduce((a,x)=>a+(x.rec!=='no'?num(x.vat):0),0);
+ return `<h2>المصروفات — ${monthName(UI.month)}</h2><p class="lead">رواتب السائقين والوقود والصيانة وإيجار المركبات تأتي تلقائيًا من وحدة السائقين. سجّل هنا باقي المصروفات فقط حتى لا تتكرر.</p>
+ <div class="bar">${monthBar()}<span class="grow"></span><button class="pri" data-act="addExp">+ مصروف</button><button data-act="expXlsx">تصدير Excel</button></div>
+ <div class="kpis"><div class="kpi"><span class="ic">🛵</span><b>${money(r.payroll)}</b><span>رواتب السائقين المعتمدة</span></div><div class="kpi"><span class="ic">⛽</span><b>${money(r.fuel+r.maint)}</b><span>وقود وصيانة (قبل الضريبة)</span></div><div class="kpi"><span class="ic">🧾</span><b>${money(tot)}</b><span>مصروفات مسجلة هنا (${list.length})</span></div><div class="kpi"><span class="ic">↩️</span><b>${money(vat)}</b><span>ضريبة مدخلات قابلة للاسترداد</span></div></div>
+ ${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>البند</th><th>المورد</th><th>البيان</th><th class="n">الصافي</th><th class="n">الضريبة</th><th class="n">الإجمالي</th><th>البنك</th><th></th></tr></thead><tbody>${list.map(x=>{const m=Object.values(FD.bank).some(b=>b.match&&b.match.t==='exp'&&b.match.id===x.id);return `<tr><td>${esc(x.date)}</td><td>${esc(x.cat)}</td><td>${esc(x.vendor)}</td><td>${esc(x.desc)}</td><td class="n">${money(x.net)}</td><td class="n">${money(x.vat)}</td><td class="n"><b>${money(num(x.net)+num(x.vat))}</b></td><td>${m?'<span class="pill p-ok">مطابق</span>':'<span class="pill p-mute">—</span>'}</td><td><div class="r"><button class="lnk" data-act="editExp" data-id="${esc(x.id)}">تعديل</button><button class="lnk del" data-act="delExp" data-id="${esc(x.id)}">حذف</button></div></td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty">${ART.empty(150)}لا توجد مصروفات مسجلة لهذا الشهر</div>`}`;
+};
+function expForm(id,pre){
+ const x=id?FD.expenses[id]:{date:today(),cat:CATS[0],vatOn:'yes',rec:'yes',...(pre||{})};
+ openModal(id?'تعديل مصروف':'مصروف جديد',`<div class="frm">${F('date','التاريخ',x.date,'date','required')}${SEL('cat','البند',CATS,x.cat)}${F('vendor','المورد',x.vendor)}${F('vtrn','الرقم الضريبي للمورد',x.vtrn,'text','dir="ltr"')}
+ ${F('total','المبلغ شامل الضريبة',x.net!=null?num(x.net)+num(x.vat):x.total,'number','step="0.01" min="0" required')}${SEL('vatOn','يتضمن ضريبة 5%',[['yes','نعم'],['no','لا']],x.vatOn)}${SEL('rec','الضريبة قابلة للاسترداد',[['yes','نعم'],['no','لا']],x.rec)}${F('ref','رقم الفاتورة / المرجع',x.ref)}
+ <label class="wide">البيان<input name="desc" value="${esc(x.desc||'')}"></label></div><p class="sm">بنود مثل التأشيرات والرسوم الحكومية والمخالفات لا تخضع للضريبة عادةً.</p>`,
+ o=>{const t=num(o.total),vat=o.vatOn==='yes'?+(t*5/105).toFixed(2):0;const nid=id||uid('e');FD.expenses[nid]={...o,total:t,vat,net:+(t-vat).toFixed(2)};
+  if(pre&&pre.bankId&&FD.bank[pre.bankId])FD.bank[pre.bankId].match={t:'exp',id:nid};closeModal();persist();toast('تم الحفظ')});
+ const sel=$('#md [name=cat]'),v=$('#md [name=vatOn]');sel.addEventListener('change',()=>{if(NOVAT.has(sel.value))v.value='no'});
+}
+function incForm(id,pre){
+ const x=id?FD.income[id]:{date:today(),source:'',vatOn:'yes',...(pre||{})};
+ openModal(id?'تعديل إيراد':'إيراد آخر',`<div class="frm">${F('date','التاريخ',x.date,'date','required')}${F('source','المصدر / العميل',x.source,'text','required')}${F('total','المبلغ شامل الضريبة',x.net!=null?num(x.net)+num(x.vat):x.total,'number','step="0.01" min="0" required')}${SEL('vatOn','يتضمن ضريبة 5%',[['yes','نعم'],['no','لا']],x.vatOn)}<label class="wide">البيان<input name="desc" value="${esc(x.desc||'')}"></label></div>`,
+ o=>{const t=num(o.total),vat=o.vatOn==='yes'?+(t*5/105).toFixed(2):0;const nid=id||uid('i');FD.income[nid]={...o,total:t,vat,net:+(t-vat).toFixed(2)};if(pre&&pre.bankId&&FD.bank[pre.bankId])FD.bank[pre.bankId].match={t:'inc',id:nid};closeModal();persist();toast('تم الحفظ')});
+}
+
+/* ---------- bank reconciliation ---------- */
+const BI={rows:null,headers:[],file:'',date:'',desc:'',debit:'',credit:'',amount:'',ref:''};
+function candidates(){
+ const D=drivers(),out=[];
+ for(const i of Object.values(D.invoices||{}))if(i.no&&num(i.received)>0)out.push({t:'inv',id:i.no,amt:num(i.received),date:i.receivedAt||i.date,label:`تحصيل فاتورة ${i.no} (${i.platform})`});
+ for(const [id,x] of Object.entries(FD.income))out.push({t:'inc',id,amt:num(x.total||num(x.net)+num(x.vat)),date:x.date,label:`إيراد: ${x.source}`});
+ for(const [id,x] of Object.entries(FD.expenses))out.push({t:'exp',id,amt:-num(x.total||num(x.net)+num(x.vat)),date:x.date,label:`مصروف: ${x.cat}${x.vendor?' — '+x.vendor:''}`});
+ for(const [ym,c] of Object.entries(D.closings||{}))if(c.status==='approved')out.push({t:'pay',id:ym,amt:-num(c.totals?.net),date:ym+'-'+p2(daysIn(ym)),label:`رواتب السائقين ${monthName(ym)} (WPS)`});
+ return out;
+}
+const used=()=>new Set(Object.values(FD.bank).filter(b=>b.match&&b.match.t!=='other').map(b=>b.match.t+':'+b.match.id));
+function autoMatch(){
+ const cs=candidates(),u=used();let n=0;
+ for(const b of Object.values(FD.bank)){if(b.match)continue;
+  const hits=cs.filter(c=>!u.has(c.t+':'+c.id)&&Math.abs(c.amt-b.amt)<0.01&&Math.abs(daysBetween(c.date<b.date?c.date:b.date,c.date<b.date?b.date:c.date))<=12);
+  if(hits.length===1){b.match={t:hits[0].t,id:hits[0].id};u.add(hits[0].t+':'+hits[0].id);n++}}
+ return n;
+}
+async function readBank(file){
+ try{const rows=await readSheet(file);if(!rows.length){toast('الملف فارغ');return}
+  BI.rows=rows;BI.file=file.name;BI.headers=Object.keys(rows[0]);const g=re=>BI.headers.find(x=>re.test(String(x)))||'';
+  BI.date=g(/date|تاريخ/i);BI.desc=g(/desc|narr|details|البيان|الوصف|تفاصيل/i);BI.debit=g(/debit|withdraw|مدين|سحب/i);BI.credit=g(/credit|deposit|دائن|إيداع/i);BI.amount=BI.debit||BI.credit?'':g(/amount|المبلغ/i);BI.ref=g(/ref|cheque|مرجع/i);draw();
+ }catch(e){toast('تعذرت قراءة الملف')}
+}
+function bankImport(){
+ const seen={};let n=0,dup=0;
+ for(const r of BI.rows){const date=parseDate(r[BI.date]);if(!date)continue;
+  const amt=BI.amount?num(r[BI.amount]):num(r[BI.credit])-Math.abs(num(r[BI.debit]));if(!amt)continue;
+  const desc=String(r[BI.desc]??'').trim(),base=(date+'_'+amt.toFixed(2)+'_'+desc.slice(0,24)).replace(/[^A-Za-z0-9_\-.\u0600-\u06FF]/g,'');seen[base]=(seen[base]||0)+1;const id='b'+base+'_'+seen[base];
+  if(FD.bank[id]){dup++;continue}FD.bank[id]={date,desc,amt,ref:BI.ref?String(r[BI.ref]??''):'',match:null};n++}
+ const m=autoMatch();BI.rows=null;BI.file='';persist();toast(`استُورد ${n} حركة${dup?` (تجاهل ${dup} مكررة)`:''}، وطوبق تلقائيًا ${m}`);
+}
+V.bank=()=>{
+ const all=Object.entries(FD.bank).map(([id,b])=>({id,...b})).sort((a,b)=>b.date.localeCompare(a.date));
+ const list=UI.bankF==='open'?all.filter(b=>!b.match):UI.bankF==='done'?all.filter(b=>b.match):all;
+ const inn=all.filter(b=>b.amt>0).reduce((a,b)=>a+b.amt,0),out=all.filter(b=>b.amt<0).reduce((a,b)=>a+b.amt,0),bal=num(FD.cfg.opening)+inn+out;
+ const done=all.filter(b=>b.match).length,cs=candidates(),u=used();
+ const lbl=m=>{if(!m)return '';if(m.t==='other')return 'أخرى: '+(m.note||'');const c=cs.find(c=>c.t===m.t&&c.id===m.id);return c?c.label:'مطابق'};
+ const hd=BI.headers,opt=(v,sel,l)=>`<option value="${esc(v)}"${sel===v?' selected':''}>${esc(l??v)}</option>`;
+ return `<div class="hero"><div><h2>التسوية البنكية</h2><p class="lead" style="margin:0">ارفع كشف حساب البنك، فيطابق البرنامج كل حركة مع تحصيل فاتورة أو مصروف أو رواتب، وتبقى غير المطابقة أمامك</p></div><div class="art">${ART.docs(170)}</div></div>
+ <div class="kpis"><div class="kpi"><span class="ic">⬇️</span><b>${money(inn)}</b><span>إيداعات</span></div><div class="kpi"><span class="ic">⬆️</span><b>${money(-out)}</b><span>مسحوبات</span></div><div class="kpi"><span class="ic">🏦</span><b>${money(bal)}</b><span>الرصيد حسب الكشف (مع الافتتاحي)</span></div><div class="kpi ${all.length&&done===all.length?'good':''}"><span class="ic">✅</span><b>${all.length?fm(done/all.length*100):0}%</b><span>نسبة المطابقة (${done} من ${all.length})</span></div></div>
+ <div class="card"><h3>استيراد كشف حساب</h3><div class="frm"><label>ملف الكشف (Excel / CSV)<input type="file" id="bankFile" accept=".xlsx,.xls,.csv"></label>${BI.file?`<div class="sm" style="align-self:end">${esc(BI.file)} · ${fm(BI.rows.length)} صف</div>`:''}</div>
+ ${BI.rows?`<div class="frm" style="margin-top:10px">${[['bDate','التاريخ','date'],['bDesc','البيان','desc'],['bDebit','مدين / سحب','debit'],['bCredit','دائن / إيداع','credit'],['bAmount','أو عمود مبلغ واحد (+/−)','amount'],['bRef','المرجع','ref']].map(([id,l,k])=>`<label>${l}<select id="${id}">${opt('',BI[k],'—')}${hd.map(x=>opt(x,BI[k])).join('')}</select></label>`).join('')}</div><div class="r" style="margin-top:10px"><button class="acc" data-act="bankImp"${BI.date&&(BI.amount||BI.debit||BI.credit)?'':' disabled'}>استيراد ومطابقة تلقائية</button></div>`:''}</div>
+ <div class="bar"><select id="bankF" aria-label="الفلتر">${[['all','كل الحركات'],['open','غير المطابقة فقط'],['done','المطابقة فقط']].map(([k,l])=>opt(k,UI.bankF,l)).join('')}</select><span class="grow"></span><button data-act="autoM">مطابقة تلقائية</button><button data-act="bankXlsx">تصدير Excel</button>${all.length?'<button class="del" data-act="bankClear">مسح الحركات</button>':''}</div>
+ ${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>البيان</th><th class="n">المبلغ</th><th>المطابقة</th><th></th></tr></thead><tbody>${list.slice(0,300).map(b=>`<tr><td>${esc(b.date)}</td><td>${esc(b.desc)}${b.ref?`<div class="sm">${esc(b.ref)}</div>`:''}</td><td class="n ${b.amt<0?'m-no':'m-ok'}"><b>${money(b.amt)}</b></td>
+  <td>${b.match?`<span class="pill p-ok">✓ ${esc(lbl(b.match))}</span>`:`<select data-bm="${esc(b.id)}" aria-label="مطابقة يدوية" style="max-width:280px"><option value="">— اختر ما يقابلها —</option>${cs.filter(c=>!u.has(c.t+':'+c.id)&&Math.sign(c.amt)===Math.sign(b.amt)).sort((x,y)=>Math.abs(x.amt-b.amt)-Math.abs(y.amt-b.amt)).slice(0,12).map(c=>`<option value="${esc(c.t+':'+c.id)}">${esc(c.label)} · ${money(c.amt)}</option>`).join('')}<option value="other:">أخرى (تحويل داخلي، رسوم…)</option></select>`}</td>
+  <td><div class="r">${b.match?`<button class="lnk" data-act="unmatch" data-id="${esc(b.id)}">فك</button>`:b.amt<0?`<button class="lnk" data-act="mkExp" data-id="${esc(b.id)}">+ مصروف</button>`:`<button class="lnk" data-act="mkInc" data-id="${esc(b.id)}">+ إيراد</button>`}</div></td></tr>`).join('')}</tbody></table></div>${list.length>300?'<p class="sm">يعرض أحدث 300 حركة</p>':''}`:`<div class="empty">${ART.empty(150)}لا توجد حركات بنكية بعد. ارفع كشف الحساب أعلاه.</div>`}`;
+};
+
+/* ---------- P&L ---------- */
+V.pl=()=>{
+ const y=UI.year,ms=Array.from({length:12},(_,i)=>y+'-'+p2(i+1)).filter(m=>m<=today().slice(0,7)),R=ms.map(month);
+ const plats=[...new Set(R.flatMap(r=>Object.keys(r.rev)))],cats=[...new Set(R.flatMap(r=>Object.keys(r.exp)))];
+ const row=(l,f,cls='')=>{const v=R.map(f),t=v.reduce((a,b)=>a+b,0);return v.some(x=>Math.abs(x)>.004)||cls?`<tr class="${cls}"><td>${l}</td>${v.map(x=>`<td class="n">${x?money(x):'—'}</td>`).join('')}<td class="n"><b>${money(t)}</b></td></tr>`:''};
+ const tot=R.reduce((a,r)=>({rev:a.rev+r.revTotal,p:a.p+r.profit}),{rev:0,p:0});
+ return `<div class="bar"><div class="grow"><h2>قائمة الأرباح والخسائر ${esc(y)}</h2><p class="lead" style="margin:0">صافي ${tot.p>=0?'ربح':'خسارة'} السنة حتى تاريخه ${money(Math.abs(tot.p))} د.إ${tot.rev?` بهامش ${fm(tot.p/tot.rev*100,1)}%`:''}</p></div><select id="yPick" aria-label="السنة">${[0,1,2].map(k=>String(Number(today().slice(0,4))-k)).map(v=>`<option${v===y?' selected':''}>${v}</option>`).join('')}</select><button data-act="plXlsx">تصدير Excel</button></div>
+ ${ms.length?`<div class="scroll"><table class="pl"><thead><tr><th>البند</th>${ms.map(m=>`<th class="n">${esc(monthName(m).split(' ')[0])}</th>`).join('')}<th class="n">الإجمالي</th></tr></thead><tbody>
+ <tr class="h"><td colspan="${ms.length+2}">الإيرادات</td></tr>
+ ${plats.map(p=>row('خدمات توصيل — '+esc(p),r=>r.rev[p]||0)).join('')}${row('إيرادات أخرى',r=>r.otherInc)}${row('مسترد من السائقين (خصومات)',r=>r.recovered)}${row('إجمالي الإيرادات',r=>r.revTotal,'t')}
+ <tr class="h"><td colspan="${ms.length+2}">تكلفة الخدمة</td></tr>
+ ${row('رواتب وعمولات السائقين',r=>r.payroll)}${row('وقود',r=>r.fuel)}${row('صيانة ورسوم مركبات',r=>r.maint)}${row('إيجار المركبات',r=>r.vehRent)}${row('إجمالي تكلفة الخدمة',r=>r.cos,'t')}${row('مجمل الربح',r=>r.revTotal-r.cos,'t')}
+ <tr class="h"><td colspan="${ms.length+2}">مصروفات التشغيل</td></tr>
+ ${cats.map(c=>row(esc(c),r=>r.exp[c]||0)).join('')}${row('إجمالي مصروفات التشغيل',r=>r.opex,'t')}
+ ${row('صافي الربح',r=>r.profit,'np'+(tot.p<0?' neg':''))}
+ </tbody></table></div><p class="sm">المبالغ قبل الضريبة. الرواتب تظهر فقط للأشهر المعتمدة في وحدة السائقين.</p>`:'<div class="empty">لا توجد أشهر في هذه السنة بعد</div>'}`;
+};
+
+/* ---------- VAT201 ---------- */
+function vatPeriod(){const c=FD.cfg,len=num(c.vatLen)||3,st=num(c.vatStart)||1;const now=today().slice(0,7);
+ let from=UI.vatFrom;if(!from){const [y,m]=now.split('-').map(Number);let k=((m-st)%len+len)%len;from=addMonth(now,-k)}
+ return Array.from({length:len},(_,i)=>addMonth(from,i));}
+V.vat=()=>{
+ const ms=vatPeriod(),R=ms.map(month),c=FD.cfg,s=(f)=>R.reduce((a,r)=>a+f(r),0);
+ const b1=s(r=>Object.values(r.rev).reduce((a,b)=>a+b,0)+r.otherInc),b1v=s(r=>r.revVat+r.otherIncVat);
+ const expNet=s(r=>{let t=r.fuel+r.maint;return t}),expVat=s(r=>r.fuelVat+r.maintVat+r.expVat);
+ const otherExpNet=ms.reduce((a,m)=>a+Object.values(FD.expenses).filter(x=>String(x.date).slice(0,7)===m&&x.rec!=='no'&&num(x.vat)>0).reduce((b,x)=>b+num(x.net),0),0);
+ const b9=expNet+otherExpNet,b9v=expVat,net=b1v-b9v;
+ const B=(n,l,a,v,cls='')=>`<div class="box ${cls}"><b>${n}</b><span>${l}</span><span class="n">${a==null?'':money(a)}</span><span class="n">${v==null?'':money(v)}</span></div>`;
+ return `<div class="hero"><div><h2>ملخص إقرار ضريبة القيمة المضافة (VAT201)</h2><p class="lead" style="margin:0">الفترة: ${esc(monthName(ms[0]))} إلى ${esc(monthName(ms[ms.length-1]))}</p>
+  <div class="bar" style="margin:12px 0 0"><button data-act="vPrev">الفترة السابقة</button><button data-act="vNext">الفترة التالية</button></div></div><div class="art">${ART.docs(160)}</div></div>
+ <div class="kpis"><div class="kpi"><span class="ic">📤</span><b>${money(b1v)}</b><span>ضريبة المخرجات</span></div><div class="kpi"><span class="ic">📥</span><b>${money(b9v)}</b><span>ضريبة المدخلات القابلة للاسترداد</span></div><div class="kpi ${net>=0?'':'good'}"><span class="ic">🧾</span><b>${money(Math.abs(net))}</b><span>${net>=0?'صافي مستحق الدفع':'صافي قابل للاسترداد'}</span></div></div>
+ <div class="card" style="padding:0;overflow:hidden">
+  <div class="box tot"><b>البند</b><span>الوصف</span><span class="n">المبلغ</span><span class="n">الضريبة</span></div>
+  ${EMIRATES.map((e,i)=>B('1'+'abcdefg'[i],'التوريدات الخاضعة للنسبة الأساسية — '+e,e===c.emirate?b1:0,e===c.emirate?b1v:0)).join('')}
+  ${B('8','الإجمالي',b1,b1v,'tot')}
+  ${B('9','النفقات الخاضعة للنسبة الأساسية',b9,b9v)}
+  ${B('11','الإجمالي',b9,b9v,'tot')}
+  ${B('12','إجمالي الضريبة المستحقة',null,b1v)}${B('13','إجمالي الضريبة القابلة للاسترداد',null,b9v)}${B('14','صافي الضريبة المستحقة / القابلة للاسترداد',null,net,'tot')}
+ </div>
+ <div class="r"><button data-act="vatXlsx">تصدير Excel</button></div>
+ <p class="sm">ملخص استرشادي من البيانات المسجلة: المخرجات من فواتير المنصات والإيرادات الأخرى، والمدخلات من الوقود والصيانة${c.fuelVatIncl==='yes'?' (على أساس أن مبالغها شاملة الضريبة)':''} والمصروفات المسجلة بضريبة قابلة للاسترداد. راجعه مع السجلات قبل التقديم على بوابة EmaraTax. طول الفترة وبدايتها من الإعدادات.</p>`;
+};
+
+V.setup=()=>{const c=FD.cfg;return `<h2>إعدادات المالية</h2><p class="lead">مصدر البيانات من وحدة السائقين، وفترة الضريبة، والرصيد الافتتاحي</p>
+ <div class="card"><form id="cfgForm" class="frm">
+  ${SEL('emirate','إمارة التوريد (لإقرار الضريبة)',EMIRATES,c.emirate)}
+  ${SEL('vatLen','فترة الإقرار',[['3','ربع سنوية'],['1','شهرية']],String(c.vatLen))}
+  ${SEL('vatStart','أول شهر في الفترات الربعية',[['1','يناير / أبريل / يوليو / أكتوبر'],['2','فبراير / مايو / أغسطس / نوفمبر'],['3','مارس / يونيو / سبتمبر / ديسمبر']],String(c.vatStart))}
+  ${SEL('fuelVatIncl','مبالغ الوقود والصيانة في وحدة السائقين',[['yes','شاملة ضريبة 5%'],['no','بدون ضريبة']],c.fuelVatIncl)}
+  ${SEL('vehRent','احتساب إيجار المركبات من وحدة السائقين',[['yes','نعم'],['no','لا (أسجله كمصروف)']],c.vehRent)}
+  ${F('opening','الرصيد الافتتاحي للبنك',c.opening,'number','step="0.01"')}
+  <div class="wide r"><button class="pri" type="submit">حفظ</button></div></form></div>
+ <div class="card"><h3>النسخ الاحتياطي</h3><p class="sm">بيانات المالية محفوظة على هذا الجهاز فقط. خذ نسخة أسبوعيًا.</p><div class="bar"><button data-act="backup">تنزيل نسخة احتياطية</button><label class="sm" style="display:flex;gap:8px;align-items:center">استعادة<input type="file" id="restore" accept=".json" style="width:auto"></label></div></div>`};
+
+/* ---------- export ---------- */
+function plXlsx(){const y=UI.year,ms=Array.from({length:12},(_,i)=>y+'-'+p2(i+1)).filter(m=>m<=today().slice(0,7)),R=ms.map(month);
+ const plats=[...new Set(R.flatMap(r=>Object.keys(r.rev)))],cats=[...new Set(R.flatMap(r=>Object.keys(r.exp)))];
+ const L=(l,f)=>{const v=R.map(r=>+f(r).toFixed(2));return [l,...v,+v.reduce((a,b)=>a+b,0).toFixed(2)]};
+ exportX('أرباح-وخسائر-'+y,[['الأرباح والخسائر',[['البند',...ms,'الإجمالي'],...plats.map(p=>L('خدمات توصيل — '+p,r=>r.rev[p]||0)),L('إيرادات أخرى',r=>r.otherInc),L('مسترد من السائقين',r=>r.recovered),L('إجمالي الإيرادات',r=>r.revTotal),L('رواتب وعمولات السائقين',r=>r.payroll),L('وقود',r=>r.fuel),L('صيانة',r=>r.maint),L('إيجار المركبات',r=>r.vehRent),L('إجمالي تكلفة الخدمة',r=>r.cos),L('مجمل الربح',r=>r.revTotal-r.cos),...cats.map(c=>L(c,r=>r.exp[c]||0)),L('إجمالي مصروفات التشغيل',r=>r.opex),L('صافي الربح',r=>r.profit)]]]);}
+
+/* ---------- shell ---------- */
+const {draw}=shell({title:'المالية والمحاسبة',sub:'اتجاهات لخدمات التوصيل',tabs:[['overview','لوحة المالية'],['income','الإيرادات'],['expenses','المصروفات'],['bank','التسوية البنكية'],['pl','الأرباح والخسائر'],['vat','ضريبة القيمة المضافة'],['setup','الإعدادات']],views:V,
+ onClick(a,b){const id=b.dataset.id;switch(a){
+  case 'mprev':UI.month=addMonth(UI.month,-1);draw();break;case 'mnext':UI.month=addMonth(UI.month,1);draw();break;
+  case 'addExp':expForm();break;case 'editExp':expForm(id);break;case 'delExp':ask('حذف هذا المصروف؟',()=>{delete FD.expenses[id];for(const x of Object.values(FD.bank))if(x.match&&x.match.t==='exp'&&x.match.id===id)x.match=null;persist()});break;
+  case 'addInc':incForm();break;case 'editInc':incForm(id);break;case 'delInc':ask('حذف هذا الإيراد؟',()=>{delete FD.income[id];for(const x of Object.values(FD.bank))if(x.match&&x.match.t==='inc'&&x.match.id===id)x.match=null;persist()});break;
+  case 'bankImp':bankImport();break;case 'autoM':{const n=autoMatch();persist();toast(n?`طوبقت ${n} حركة`:'لا توجد مطابقات جديدة مؤكدة');break}
+  case 'unmatch':FD.bank[id].match=null;persist();break;
+  case 'mkExp':{const x=FD.bank[id];expForm(null,{date:x.date,total:Math.abs(x.amt),desc:x.desc,bankId:id});break}
+  case 'mkInc':{const x=FD.bank[id];incForm(null,{date:x.date,total:x.amt,desc:x.desc,source:x.desc.slice(0,40),bankId:id});break}
+  case 'bankClear':ask('مسح كل الحركات البنكية المستوردة؟',()=>{FD.bank={};persist()});break;
+  case 'bankXlsx':exportX('التسوية-البنكية',[['الحركات',[['التاريخ','البيان','المرجع','المبلغ','الحالة'],...Object.values(FD.bank).sort((a,b)=>a.date.localeCompare(b.date)).map(b=>[b.date,b.desc,b.ref,b.amt,b.match?'مطابق':'غير مطابق'])]]]);break;
+  case 'expXlsx':exportX('مصروفات-'+UI.month,[['المصروفات',[['التاريخ','البند','المورد','TRN','المرجع','البيان','الصافي','الضريبة','الإجمالي'],...Object.values(FD.expenses).filter(x=>String(x.date).slice(0,7)===UI.month).map(x=>[x.date,x.cat,x.vendor||'',x.vtrn||'',x.ref||'',x.desc||'',num(x.net),num(x.vat),num(x.net)+num(x.vat)])]]]);break;
+  case 'plXlsx':plXlsx();break;
+  case 'vPrev':{const ms=vatPeriod();UI.vatFrom=addMonth(ms[0],-ms.length);draw();break}case 'vNext':{const ms=vatPeriod();UI.vatFrom=addMonth(ms[0],ms.length);draw();break}
+  case 'vatXlsx':{const t=[...document.querySelectorAll('.box')].map(e=>[...e.children].map(c=>c.textContent));exportX('ملخص-VAT201',[['VAT201',t]]);break}
+  case 'backup':saveFile('نسخة-المالية-'+today()+'.json',new Blob([JSON.stringify({app:'itejahat-finance',data:FD})],{type:'application/json'}));break;
+ }},
+ onChange(t){
+  if(t.id==='mPick'&&t.value){UI.month=t.value;draw()}else if(t.id==='yPick'){UI.year=t.value;draw()}
+  else if(t.id==='bankFile'&&t.files[0]){readBank(t.files[0]);t.value=''}
+  else if(['bDate','bDesc','bDebit','bCredit','bAmount','bRef'].includes(t.id)){BI[t.id.slice(1).toLowerCase()]=t.value;draw()}
+  else if(t.id==='bankF'){UI.bankF=t.value;draw()}
+  else if(t.dataset.bm){const v=t.value;if(!v)return;const [ty,...rest]=v.split(':');FD.bank[t.dataset.bm].match=ty==='other'?{t:'other',note:'تحويل / رسوم'}:{t:ty,id:rest.join(':')};persist()}
+  else if(t.id==='restore'&&t.files[0]){t.files[0].text().then(s=>{try{const j=JSON.parse(s);if(j.app!=='itejahat-finance')throw 0;ask('استبدال بيانات المالية الحالية بالنسخة؟',()=>{FD=Object.assign(structuredClone(DEF),j.data);persist();toast('تمت الاستعادة')})}catch(e){toast('ملف غير صالح')}});t.value=''}
+ },
+ onSubmit(f,o){if(f.id==='cfgForm'){FD.cfg={...FD.cfg,...o,vatLen:num(o.vatLen),vatStart:num(o.vatStart),opening:num(o.opening)};UI.vatFrom='';persist();toast('تم الحفظ')}}
+});
+}
+</script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("../../sw.js",{scope:"../../"}).catch(()=>{})</script>
+</body>
+</html>

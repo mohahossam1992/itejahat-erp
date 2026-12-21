@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="../../manifest.webmanifest"><meta name="theme-color" content="#454f94"><link rel="icon" href="../../icon.svg">
+<title>الموارد البشرية - اتجاهات للتوصيل</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/ui.css">
+<style>
+.req{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;background:linear-gradient(135deg,var(--acc),var(--bar))}
+.lvl{display:flex;gap:6px;flex-wrap:wrap}.lvl span{padding:4px 12px;border-radius:99px;font-size:13px;font-weight:600;background:var(--panel);color:var(--mute)}
+.lvl span.on{background:var(--warn);color:#fff}.lvl span.done{background:#fff7e8;color:var(--warn)}
+</style>
+</head>
+<body>
+<header><div class="hin">
+ <div class="top">
+  <div class="brand"><img src="../../logo.png" alt="Itejahat Delivery Services"><span class="vr"></span><div><h1 id="title"></h1><div class="sub" id="sub"></div></div></div>
+  <div class="navbtns"><button id="back" title="رجوع">→ رجوع</button><a href="../../">الرئيسية</a><a href="../drivers/">السائقين</a><a href="../finance/">المالية</a></div>
+ </div>
+ <nav id="nav" aria-label="أقسام الموارد البشرية"></nav>
+</div></header>
+<main id="view"></main>
+<div id="ov" role="dialog" aria-modal="true"><div id="md"></div></div>
+<div id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="../../assets/art.js"></script>
+<script src="../../assets/core.js"></script>
+<script>
+{
+const {$,esc,p2,today,num,fm,money,uid,daysIn,addMonth,addDays,monthName,daysTo,daysBetween,toast,load,save,drivers,driversWrite,exportX,printHtml,openModal,closeModal,ask,F,SEL,shell,saveFile}=CORE;
+const KEY='itejahat-hr-v1';
+const DEF={staff:{},advances:{},custody:{},warnings:{},leaves:{},contracts:{},cfg:{hrName:'',mgrName:'',company:'اتجاهات لخدمات التوصيل'}};
+let H=load(KEY,DEF);
+const persist=()=>{save(KEY,H);draw()};
+const LEVELS=['لفت نظر','إنذار أول','إنذار ثاني','إنذار نهائي'];
+const ITEMS=['صندوق توصيل','جوال','شريحة اتصال','خوذة','زي رسمي','دراجة نارية','سيارة','بطاقة وقود','جهاز POS','أخرى'];
+const LTYPES={annual:['سنوية','L'],sick:['مرضية','S'],emergency:['طارئة','L'],unpaid:['بدون راتب','A']};
+const ST={pending:['بانتظار الموافقة','p-warn'],approved:['معتمدة','p-ok'],rejected:['مرفوضة','p-bad']};
+
+/* ---------- people (drivers + staff) ---------- */
+function people(){
+ const D=drivers(),out=[];
+ for(const [id,d] of Object.entries(D.drivers||{}))out.push({key:'d:'+id,id,kind:'سائق',name:d.name||'',code:d.code||'',position:'سائق توصيل'+(d.platform?' — '+d.platform:''),basic:num(d.basic),joined:d.joined||'',status:d.status||'نشط',nat:d.nat||'',phone:d.phone||'',exp:[d.licExp,d.eidExp,d.visaExp,d.lcExp,d.medExp].filter(Boolean).sort()[0]||''});
+ for(const [id,s] of Object.entries(H.staff))out.push({key:'s:'+id,id,kind:'موظف',name:s.name||'',code:s.code||'',position:s.position||'',basic:num(s.basic),joined:s.joined||'',status:s.status||'نشط',nat:s.nat||'',phone:s.phone||'',exp:[s.eidExp,s.visaExp,s.lcExp,s.medExp].filter(Boolean).sort()[0]||''});
+ return out.sort((a,b)=>String(a.code).localeCompare(String(b.code),'en',{numeric:true}));
+}
+const P=key=>people().find(p=>p.key===key)||{name:'—',code:'',basic:0,kind:''};
+const isDrv=key=>String(key).startsWith('d:');
+const empSel=(name,val,active=true)=>`<label>الموظف<select name="${name}" required><option value="">اختر</option>${people().filter(p=>!active||p.status!=='مستقيل').map(p=>`<option value="${esc(p.key)}"${val===p.key?' selected':''}>${esc(p.code)} — ${esc(p.name)} (${p.kind})</option>`).join('')}</select></label>`;
+const closed=ym=>drivers().closings?.[ym]?.status==='approved';
+const initials=n=>String(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('');
+// annual leave: accrued per UAE law (30 days/yr after the first year; 2 days/month from 6 to 12 months) minus taken
+function leaveBal(p){
+ if(!p.joined)return null;const days=daysBetween(p.joined,today());if(days<=0)return null;const yrs=days/365,mon=days/(365/12);
+ const acc=yrs>=1?30*yrs:mon>=6?2*Math.floor(mon):0;let taken=0;
+ if(isDrv(p.key)){for(const a of Object.values(drivers().att||{}))if(a.driverId===p.id)for(const x of Object.values(a.days||{}))if(x.s==='L')taken++}
+ else for(const l of Object.values(H.leaves))if(l.emp===p.key&&l.status==='approved'&&(l.type==='annual'||l.type==='emergency'))taken+=num(l.days);
+ return {acc,taken,bal:acc-taken};
+}
+
+/* ---------- print layout ---------- */
+const LOGO=new URL('../../logo.png',location.href).href;
+function doc(title,body){const c=H.cfg;return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:15px/1.8 Tahoma,Arial,sans-serif;color:#2a3156;max-width:780px;margin:24px auto;padding:0 22px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #4caf5a;padding-bottom:10px;margin-bottom:18px}header img{height:58px}h1{font-size:22px;margin:0;color:#454f94}table{width:100%;border-collapse:collapse;margin:12px 0}td,th{border:1px solid #e3e8f2;padding:7px 10px;text-align:right}th{background:#eceffa;color:#454f94}.n{text-align:left}.sig{display:flex;gap:24px;margin-top:60px}.sig div{flex:1;border-top:1px solid #2a3156;padding-top:6px;text-align:center;color:#6b7594}.muted{color:#6b7594;font-size:13px}ol li{margin-bottom:6px}</style></head><body><header><div><h1>${esc(title)}</h1><div>${esc(c.company)}</div><div class="muted">التاريخ: ${esc(today())}</div></div><img src="${LOGO}" alt=""></header>${body}</body></html>`}
+const sigs=(a='توقيع الموظف',b='الموارد البشرية',c='المدير المعتمد')=>`<div class="sig"><div>${a}</div><div>${b}${H.cfg.hrName?'<br>'+esc(H.cfg.hrName):''}</div><div>${c}${H.cfg.mgrName?'<br>'+esc(H.cfg.mgrName):''}</div></div>`;
+const empTable=p=>`<table><tr><th>الاسم</th><td>${esc(p.name)}</td><th>الكود</th><td>${esc(p.code)}</td></tr><tr><th>الوظيفة</th><td>${esc(p.position)}</td><th>الجنسية</th><td>${esc(p.nat)}</td></tr><tr><th>تاريخ الالتحاق</th><td>${esc(p.joined)}</td><th>الراتب الأساسي</th><td>${money(p.basic)} د.إ</td></tr></table>`;
+
+/* ---------- views ---------- */
+const V={};
+V.overview=()=>{
+ const ps=people(),act=ps.filter(p=>p.status!=='مستقيل'),pa=Object.entries(H.advances).filter(([,a])=>a.status==='pending'),pl=Object.entries(H.leaves).filter(([,l])=>l.status==='pending');
+ const cust=Object.values(H.custody).filter(c=>!c.returned),yr=today().slice(0,4),wr=Object.values(H.warnings).filter(w=>String(w.date).startsWith(yr));
+ const advOut=Object.entries(H.advances).filter(([,a])=>a.status==='approved').reduce((s,[id,a])=>s+advOutstanding(id,a),0);
+ const soon=act.filter(p=>p.exp&&daysTo(p.exp)<=30).length;
+ return `<div class="hero"><div><h2>أهلًا بك في الموارد البشرية</h2><p class="lead" style="margin:0">${act.length} موظف نشط · ${pa.length+pl.length} طلب بانتظار موافقتك</p><div class="bar" style="margin:14px 0 0"><button class="pri" data-act="addAdv">+ طلب سلفة</button><button data-act="addLeave">+ طلب إجازة</button><button data-act="addCus">+ تسليم عهدة</button><button data-act="addWarn">+ إنذار</button></div></div><div class="art">${ART.team(230)}</div></div>
+ <div class="kpis">
+  <div class="kpi"><span class="ic">👥</span><b>${act.length}</b><span>موظف نشط (${act.filter(p=>p.kind==='سائق').length} سائق)</span></div>
+  <div class="kpi${pa.length+pl.length?' hot':''}"><span class="ic">⏳</span><b>${pa.length+pl.length}</b><span>طلبات بانتظار الموافقة</span></div>
+  <div class="kpi"><span class="ic">💵</span><b>${money(advOut)}</b><span>رصيد سلف لم يُسترد</span></div>
+  <div class="kpi"><span class="ic">📦</span><b>${cust.length}</b><span>عهدة لدى الموظفين</span></div>
+  <div class="kpi"><span class="ic">⚠️</span><b>${wr.length}</b><span>إنذار هذا العام</span></div>
+  <div class="kpi${soon?' hot':''}"><span class="ic">🪪</span><b>${soon}</b><span>مستندات تنتهي خلال 30 يومًا</span></div>
+ </div>
+ <div class="grid2">
+  <div class="card"><h3>طلبات بانتظار موافقتك</h3>${pa.length+pl.length?[...pa.map(([id,a])=>{const p=P(a.emp);return `<div class="req"><span class="av">${esc(initials(p.name))}</span><div><b>${esc(p.name)}</b><div class="sm">سلفة ${money(a.amount)} د.إ على ${a.inst} قسط · ${esc(a.reason||'')}</div></div><div class="r"><button class="acc" data-act="advOk" data-id="${esc(id)}">موافقة</button><button data-act="advNo" data-id="${esc(id)}">رفض</button></div></div>`}),...pl.map(([id,l])=>{const p=P(l.emp);return `<div class="req"><span class="av">${esc(initials(p.name))}</span><div><b>${esc(p.name)}</b><div class="sm">إجازة ${LTYPES[l.type][0]} ${l.days} يوم: ${esc(l.from)} إلى ${esc(l.to)}</div></div><div class="r"><button class="acc" data-act="lvOk" data-id="${esc(id)}">موافقة</button><button data-act="lvNo" data-id="${esc(id)}">رفض</button></div></div>`})].join(''):`<div class="empty">${ART.docs(130)}لا توجد طلبات معلقة</div>`}</div>
+  <div class="card"><h3>العُهد لدى الموظفين</h3>${cust.length?(()=>{const by={};for(const c of cust)by[c.emp]=(by[c.emp]||0)+num(c.value);const mx=Math.max(1,...Object.values(by));return Object.entries(by).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v],i)=>`<div class="hb"><span>${esc(P(k).name)}</span><div class="tr"><i class="${['g','o',''][i%3]}" style="width:${v/mx*100}%"></i></div><em>${money(v)}</em></div>`).join('')})():`<div class="empty">${ART.empty(130)}لا توجد عهد مسلّمة</div>`}</div>
+ </div>`;
+};
+V.people=()=>{
+ const ps=people();
+ return `<div class="bar"><div class="grow"><h2>الموظفون</h2><p class="lead" style="margin:0">السائقون من وحدة السائقين، وموظفو الإدارة يُضافون هنا</p></div><button class="pri" data-act="addStaff">+ موظف إداري</button><button data-act="pplXlsx">تصدير Excel</button></div>
+ ${ps.length?`<div class="scroll"><table class="stack"><thead><tr><th></th><th>الكود</th><th>الاسم</th><th>النوع</th><th>الوظيفة</th><th>الالتحاق</th><th class="n">الأساسي</th><th class="n">رصيد الإجازة</th><th>عهد</th><th>الحالة</th><th></th></tr></thead><tbody>${ps.map(p=>{const lb=leaveBal(p),cu=Object.values(H.custody).filter(c=>c.emp===p.key&&!c.returned).length;return `<tr><td><span class="av" style="width:32px;height:32px;font-size:13px">${esc(initials(p.name))}</span></td><td>${esc(p.code)}</td><td><b>${esc(p.name)}</b></td><td><span class="pill ${p.kind==='سائق'?'p-ok':'p-blue'}">${p.kind}</span></td><td>${esc(p.position)}</td><td>${esc(p.joined)}</td><td class="n">${money(p.basic)}</td><td class="n">${lb?fm(lb.bal,1)+' يوم':'—'}</td><td>${cu?`<span class="pill p-warn">${cu}</span>`:''}</td><td><span class="pill ${p.status==='مستقيل'?'p-mute':'p-ok'}">${esc(p.status)}</span></td><td>${p.kind==='موظف'?`<button class="lnk" data-act="editStaff" data-id="${esc(p.id)}">تعديل</button>`:`<a class="sm" href="../drivers/#drivers">في وحدة السائقين</a>`}</td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty">${ART.team(180)}لا يوجد موظفون بعد</div>`}`;
+};
+function staffForm(id){
+ const s=id?H.staff[id]:{status:'نشط',joined:today(),code:'EMP-'+String(Object.keys(H.staff).length+1).padStart(3,'0')};
+ openModal(id?'تعديل موظف':'موظف إداري جديد',`<div class="frm">${F('code','الكود',s.code,'text','required')}${F('name','الاسم',s.name,'text','required')}${F('position','الوظيفة',s.position)}${F('nat','الجنسية',s.nat)}${F('phone','الهاتف',s.phone,'tel','dir="ltr"')}${F('joined','تاريخ الالتحاق',s.joined,'date')}${F('basic','الراتب الأساسي',s.basic,'number','step="0.01" min="0"')}${SEL('status','الحالة',['نشط','إجازة','مستقيل'],s.status)}
+ <div class="sep">المستندات</div>${F('eidExp','انتهاء الهوية',s.eidExp,'date')}${F('visaExp','انتهاء الإقامة',s.visaExp,'date')}${F('lcExp','انتهاء بطاقة العمل',s.lcExp,'date')}${F('medExp','انتهاء التأمين الصحي',s.medExp,'date')}</div>`,
+ o=>{H.staff[id||uid('s')]={...(s||{}),...o,basic:num(o.basic)};closeModal();persist();toast('تم الحفظ')});
+}
+
+/* advances */
+function advOutstanding(id,a){if(a.status!=='approved')return 0;if(!isDrv(a.emp))return num(a.amount)-num(a.repaid);const F=drivers().fines||{};let paid=0;for(let k=0;k<num(a.inst);k++){const f=F[`adv_${id}_${k}`];if(f&&f.status==='تم الخصم')paid+=num(f.amount)}return Math.max(0,num(a.amount)-paid)}
+V.advances=()=>{
+ const list=Object.entries(H.advances).map(([id,a])=>({id,...a})).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ return `<div class="bar"><div class="grow"><h2>السلف</h2><p class="lead" style="margin:0">عند الموافقة على سلفة سائق تُقسَّم تلقائيًا إلى أقساط شهرية تظهر في رواتبه بوحدة السائقين</p></div><button class="pri" data-act="addAdv">+ طلب سلفة</button></div>
+ ${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>الموظف</th><th class="n">المبلغ</th><th class="n">الأقساط</th><th>من شهر</th><th class="n">المتبقي</th><th>الحالة</th><th></th></tr></thead><tbody>${list.map(a=>{const p=P(a.emp),out=advOutstanding(a.id,a);return `<tr><td>${esc(a.date)}</td><td><b>${esc(p.name)}</b><div class="sm">${esc(a.reason||'')}</div></td><td class="n">${money(a.amount)}</td><td class="n">${a.inst} × ${money(num(a.amount)/num(a.inst||1))}</td><td>${esc(monthName(a.start))}</td><td class="n">${a.status==='approved'?`<div class="hb" style="grid-template-columns:1fr auto;margin:0"><div class="tr"><i class="g" style="width:${100-out/num(a.amount)*100}%"></i></div><em>${money(out)}</em></div>`:'—'}</td><td><span class="pill ${ST[a.status][1]}">${ST[a.status][0]}</span></td><td><div class="r">${a.status==='pending'?`<button class="lnk" data-act="advOk" data-id="${esc(a.id)}">موافقة</button><button class="lnk del" data-act="advNo" data-id="${esc(a.id)}">رفض</button>`:''}<button class="lnk" data-act="advPrint" data-id="${esc(a.id)}">نموذج</button></div></td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty">${ART.money(170)}لا توجد سلف بعد</div>`}`;
+};
+function advForm(){
+ const ym=today().slice(0,7);
+ openModal('طلب سلفة',`<div class="frm">${empSel('emp','')}${F('date','تاريخ الطلب',today(),'date','required')}${F('amount','المبلغ',null,'number','step="0.01" min="1" required')}${F('inst','عدد الأقساط الشهرية',1,'number','min="1" max="24" required')}${F('start','أول شهر خصم',closed(ym)?addMonth(ym,1):ym,'month','required')}<label class="wide">السبب<input name="reason"></label></div>`,
+ o=>{H.advances[uid('a')]={...o,amount:num(o.amount),inst:Math.max(1,Math.round(num(o.inst))),status:'pending'};closeModal();persist();toast('سُجّل الطلب')});
+}
+function advApprove(id){
+ const a=H.advances[id],n=a.inst,per=Math.floor(num(a.amount)/n*100)/100;
+ if(isDrv(a.emp)){
+  for(let k=0;k<n;k++)if(closed(addMonth(a.start,k))){toast('شهر '+monthName(addMonth(a.start,k))+' معتمد في الرواتب: غيّر أول شهر خصم');return}
+  driversWrite(D=>{D.fines=D.fines||{};for(let k=0;k<n;k++){const amt=k===n-1?+(num(a.amount)-per*(n-1)).toFixed(2):per;D.fines[`adv_${id}_${k}`]={driverId:a.emp.slice(2),type:'advance',amount:amt,date:a.date,month:addMonth(a.start,k),ref:'ADV-'+id.slice(-5),status:'مستحقة',note:`قسط ${k+1} من ${n} — سلفة ${money(a.amount)}`,src:'hr',_u:new Date().toISOString()}}});
+ }
+ a.status='approved';a.approvedAt=today();persist();toast(isDrv(a.emp)?`اعتُمدت وأُضيفت ${n} أقساط لرواتب السائق`:'اعتُمدت السلفة');
+}
+
+/* custody */
+V.custody=()=>{
+ const list=Object.entries(H.custody).map(([id,c])=>({id,...c})).sort((a,b)=>(a.returned?1:0)-(b.returned?1:0)||String(b.issued).localeCompare(String(a.issued)));
+ const out=list.filter(c=>!c.returned),val=out.reduce((s,c)=>s+num(c.value),0);
+ return `<div class="bar"><div class="grow"><h2>العُهد والتسليم</h2><p class="lead" style="margin:0">${out.length} عهدة لدى الموظفين بقيمة ${money(val)} د.إ. المفقود أو التالف يتحول إلى خصم على السائق.</p></div><button class="pri" data-act="addCus">+ تسليم عهدة</button></div>
+ ${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>الموظف</th><th>العهدة</th><th>الرقم التسلسلي</th><th class="n">القيمة</th><th>التسليم</th><th>الاستلام</th><th>الحالة</th><th></th></tr></thead><tbody>${list.map(c=>`<tr><td><b>${esc(P(c.emp).name)}</b></td><td>${esc(c.item)}</td><td dir="ltr" style="text-align:end">${esc(c.serial)}</td><td class="n">${money(c.value)}</td><td>${esc(c.issued)}</td><td>${esc(c.returned||'')}</td><td><span class="pill ${!c.returned?'p-warn':c.cond==='سليم'?'p-ok':'p-bad'}">${!c.returned?'لدى الموظف':esc(c.cond)}</span></td><td><div class="r">${c.returned?'':`<button class="lnk" data-act="cusRet" data-id="${esc(c.id)}">استلام</button>`}<button class="lnk" data-act="cusPrint" data-id="${esc(c.id)}">نموذج</button></div></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty">${ART.rider(220)}لم تُسلَّم أي عهدة بعد</div>`}`;
+};
+function cusForm(){openModal('تسليم عهدة',`<div class="frm">${empSel('emp','')}${SEL('item','العهدة',ITEMS,ITEMS[0])}${F('serial','الرقم التسلسلي / اللوحة',null,'text','dir="ltr"')}${F('value','القيمة',null,'number','step="0.01" min="0"')}${F('issued','تاريخ التسليم',today(),'date','required')}<label class="wide">ملاحظات<input name="note"></label></div>`,o=>{H.custody[uid('c')]={...o,value:num(o.value)};closeModal();persist();toast('سُجّل التسليم')})}
+function cusReturn(id){const c=H.custody[id];openModal('استلام عهدة: '+esc(c.item),`<div class="frm">${F('returned','تاريخ الاستلام',today(),'date','required')}${SEL('cond','الحالة',['سليم','تالف','مفقود'],'سليم')}${F('charge','المبلغ المخصوم (للتالف أو المفقود)',c.value,'number','step="0.01" min="0"')}</div><p class="sm">للسائقين: التالف أو المفقود يُسجَّل خصم «تلف / فقد» في أول شهر رواتب مفتوح.</p>`,o=>{
+ const charge=num(o.charge);let msg='تم الاستلام';
+ if(o.cond!=='سليم'&&charge>0&&isDrv(c.emp)){let ym=today().slice(0,7);while(closed(ym))ym=addMonth(ym,1);driversWrite(D=>{D.fines=D.fines||{};D.fines['cus_'+id]={driverId:c.emp.slice(2),type:'damage',amount:charge,date:o.returned,month:ym,ref:'CUS-'+id.slice(-5),status:'مستحقة',note:`${o.cond}: ${c.item} ${c.serial||''}`.trim(),src:'hr',_u:new Date().toISOString()}});msg=`سُجّل خصم ${money(charge)} في ${monthName(ym)}`}
+ H.custody[id]={...c,returned:o.returned,cond:o.cond,charge};closeModal();persist();toast(msg)})}
+
+/* warnings */
+function nextLevel(key){const yr=addDays(today(),-365);const n=Object.values(H.warnings).filter(w=>w.emp===key&&w.date>=yr&&LEVELS.includes(w.level)).length;return LEVELS[Math.min(n,LEVELS.length-1)]}
+V.warnings=()=>{
+ const list=Object.entries(H.warnings).map(([id,w])=>({id,...w})).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ return `<div class="bar"><div class="grow"><h2>الإنذارات والجزاءات</h2><p class="lead" style="margin:0">يقترح البرنامج درجة الإنذار التالية حسب سجل الموظف في آخر 12 شهرًا، والجزاء المالي يُخصم من راتب السائق</p></div><button class="pri" data-act="addWarn">+ إنذار</button></div>
+ ${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>الموظف</th><th>الدرجة</th><th>السبب</th><th class="n">جزاء</th><th></th></tr></thead><tbody>${list.map(w=>`<tr><td>${esc(w.date)}</td><td><b>${esc(P(w.emp).name)}</b></td><td><span class="pill ${w.level==='إنذار نهائي'?'p-bad':w.level==='لفت نظر'?'p-blue':'p-warn'}">${esc(w.level)}</span></td><td>${esc(w.reason)}</td><td class="n">${num(w.amount)?`${w.days} يوم · ${money(w.amount)}`:'—'}</td><td><button class="lnk" data-act="warnPrint" data-id="${esc(w.id)}">الإشعار</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty">${ART.team(180)}لا توجد إنذارات. فريق منضبط 👏</div>`}`;
+};
+function warnForm(){
+ openModal('إنذار جديد',`<div class="frm">${empSel('emp','')}${F('date','التاريخ',today(),'date','required')}<label>الدرجة<select name="level">${LEVELS.map(l=>`<option>${l}</option>`).join('')}</select></label>${F('days','جزاء: خصم أيام من الأساسي (0 = بدون)',0,'number','min="0" max="5" step="0.5"')}<label class="wide">السبب<input name="reason" required></label></div><div class="lvl" id="lvlHint"></div><p class="sm">الدرجة المقترحة تُختار تلقائيًا عند اختيار الموظف. تحقق من لائحة الجزاءات المعتمدة لدى الشركة قبل توقيع أي جزاء.</p>`,
+ o=>{const p=P(o.emp),days=num(o.days),amount=+(p.basic/30*days).toFixed(2),id=uid('w');let ym=o.date.slice(0,7);
+  if(amount>0&&isDrv(o.emp)){while(closed(ym))ym=addMonth(ym,1);driversWrite(D=>{D.fines=D.fines||{};D.fines['wrn_'+id]={driverId:o.emp.slice(2),type:'admin',amount,date:o.date,month:ym,ref:'WRN-'+id.slice(-5),status:'مستحقة',note:`${o.level}: ${o.reason}`,src:'hr',_u:new Date().toISOString()}})}
+  H.warnings[id]={...o,days,amount};closeModal();persist();toast(amount>0&&isDrv(o.emp)?`سُجّل الإنذار وخصم ${money(amount)} في ${monthName(ym)}`:'سُجّل الإنذار')});
+ const s=$('#md [name=emp]');s.addEventListener('change',()=>{if(!s.value)return;const nl=nextLevel(s.value);$('#md [name=level]').value=nl;const i=LEVELS.indexOf(nl);$('#lvlHint').innerHTML=LEVELS.map((l,k)=>`<span class="${k<i?'done':k===i?'on':''}">${l}</span>`).join('')});
+}
+
+/* leaves */
+V.leaves=()=>{
+ const list=Object.entries(H.leaves).map(([id,l])=>({id,...l})).sort((a,b)=>String(b.from).localeCompare(String(a.from)));
+ const ps=people().filter(p=>p.status!=='مستقيل').map(p=>({p,lb:leaveBal(p)})).filter(x=>x.lb).sort((a,b)=>b.lb.bal-a.lb.bal).slice(0,8),mx=Math.max(1,...ps.map(x=>x.lb.bal));
+ return `<div class="bar"><div class="grow"><h2>الإجازات</h2><p class="lead" style="margin:0">الموافقة على إجازة سائق تسجّل أيامها تلقائيًا في الحضور</p></div><button class="pri" data-act="addLeave">+ طلب إجازة</button></div>
+ <div class="grid2"><div class="card"><h3>أعلى أرصدة الإجازات</h3>${ps.length?ps.map(x=>`<div class="hb"><span>${esc(x.p.name)}</span><div class="tr"><i class="g" style="width:${Math.max(0,x.lb.bal)/mx*100}%"></i></div><em>${fm(x.lb.bal,1)} يوم</em></div>`).join(''):'<div class="sm">أدخل تواريخ الالتحاق لحساب الأرصدة</div>'}<p class="sm">30 يومًا سنويًا بعد السنة الأولى، ويومان شهريًا بين 6 و12 شهرًا.</p></div>
+ <div class="card"><h3>الطلبات</h3>${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>الموظف</th><th>النوع</th><th>من</th><th>إلى</th><th class="n">أيام</th><th>الحالة</th><th></th></tr></thead><tbody>${list.map(l=>`<tr><td><b>${esc(P(l.emp).name)}</b></td><td>${LTYPES[l.type][0]}</td><td>${esc(l.from)}</td><td>${esc(l.to)}</td><td class="n">${l.days}</td><td><span class="pill ${ST[l.status][1]}">${ST[l.status][0]}</span></td><td><div class="r">${l.status==='pending'?`<button class="lnk" data-act="lvOk" data-id="${esc(l.id)}">موافقة</button><button class="lnk del" data-act="lvNo" data-id="${esc(l.id)}">رفض</button>`:''}<button class="lnk" data-act="lvPrint" data-id="${esc(l.id)}">نموذج</button></div></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty">${ART.empty(130)}لا توجد طلبات إجازة</div>`}</div></div>`;
+};
+function leaveForm(){openModal('طلب إجازة',`<div class="frm">${empSel('emp','')}<label>النوع<select name="type">${Object.entries(LTYPES).map(([k,v])=>`<option value="${k}">${v[0]}</option>`).join('')}</select></label>${F('from','من',today(),'date','required')}${F('to','إلى',today(),'date','required')}<label class="wide">ملاحظات<input name="note"></label></div><p class="sm" id="lvInfo"></p>`,
+ o=>{if(o.to<o.from){toast('تاريخ النهاية قبل البداية');return}H.leaves[uid('l')]={...o,days:daysBetween(o.from,o.to),status:'pending'};closeModal();persist();toast('سُجّل الطلب')});
+ const upd=()=>{const e=$('#md [name=emp]').value;if(!e){$('#lvInfo').textContent='';return}const lb=leaveBal(P(e));const f=$('#md [name=from]').value,t=$('#md [name=to]').value;$('#lvInfo').textContent=(lb?`الرصيد السنوي المتاح: ${fm(lb.bal,1)} يوم. `:'')+(f&&t&&t>=f?`مدة الطلب: ${daysBetween(f,t)} يوم.`:'')};
+ for(const n of ['emp','from','to'])$('#md [name='+n+']').addEventListener('change',upd);
+}
+function leaveApprove(id){
+ const l=H.leaves[id];
+ if(isDrv(l.emp)){const did=l.emp.slice(2),code=LTYPES[l.type][1];let d=l.from;const blocked=[];
+  driversWrite(D=>{D.att=D.att||{};while(d<=l.to){const ym=d.slice(0,7);if(D.closings?.[ym]?.status==='approved'){blocked.push(d)}else{const k=ym+'_'+did,cur=D.att[k]||{ym,driverId:did,days:{}};cur.days={...(cur.days||{}),[d.slice(8)]:{s:code,o:0,h:0,n:'إجازة '+LTYPES[l.type][0]}};cur._u=new Date().toISOString();D.att[k]=cur}d=addDays(d,1)}});
+  if(blocked.length)toast(`لم تُسجَّل ${blocked.length} أيام في أشهر رواتبها معتمدة`)}
+ l.status='approved';l.approvedAt=today();persist();if(isDrv(l.emp))toast('اعتُمدت وسُجّلت في حضور السائق');
+}
+
+/* contracts */
+V.contracts=()=>{
+ const list=Object.entries(H.contracts).map(([id,c])=>({id,...c})).sort((a,b)=>String(b.created).localeCompare(String(a.created)));
+ return `<div class="hero"><div><h2>العقود</h2><p class="lead" style="margin:0">عرض عمل / عقد داخلي يُطبع من بيانات الموظف ويُوقَّع، بجانب العقد الرسمي الصادر عبر وزارة الموارد البشرية والتوطين</p><div class="bar" style="margin:14px 0 0"><button class="pri" data-act="addCon">+ إنشاء عقد</button></div></div><div class="art">${ART.docs(170)}</div></div>
+ ${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>الموظف</th><th>الوظيفة</th><th>البداية</th><th class="n">الأساسي</th><th class="n">إجمالي الراتب</th><th></th></tr></thead><tbody>${list.map(c=>`<tr><td>${esc(c.created)}</td><td><b>${esc(P(c.emp).name)}</b></td><td>${esc(c.position)}</td><td>${esc(c.start)}</td><td class="n">${money(c.basic)}</td><td class="n"><b>${money(num(c.basic)+num(c.housing)+num(c.transport)+num(c.other))}</b></td><td><button class="lnk" data-act="conPrint" data-id="${esc(c.id)}">طباعة</button></td></tr>`).join('')}</tbody></table></div>`:''}`;
+};
+function conForm(){
+ openModal('إنشاء عقد',`<div class="frm">${empSel('emp','')}${F('position','المسمى الوظيفي','سائق توصيل')}${F('start','تاريخ البداية',today(),'date','required')}${F('term','مدة العقد','سنتان')}${F('basic','الراتب الأساسي',null,'number','step="0.01" min="0" required')}${F('housing','بدل السكن',0,'number','step="0.01" min="0"')}${F('transport','بدل المواصلات',0,'number','step="0.01" min="0"')}${F('other','بدلات أخرى / عمولة ثابتة',0,'number','step="0.01" min="0"')}${F('commission','نظام العمولة (نص)','عمولة عن كل طلب حسب سياسة الشركة')}${F('probation','فترة التجربة (أشهر، بحد أقصى 6)',6,'number','min="0" max="6"')}${F('hours','ساعات العمل اليومية',8,'number','min="1" max="12"')}${F('notice','فترة الإنذار (يوم)',30,'number','min="30" max="90"')}</div>`,
+ o=>{H.contracts[uid('k')]={...o,created:today()};closeModal();persist();toast('أُنشئ العقد')});
+ const s=$('#md [name=emp]');s.addEventListener('change',()=>{const p=P(s.value);if(p.basic)$('#md [name=basic]').value=p.basic;if(p.kind==='موظف')$('#md [name=position]').value=p.position||''});
+}
+function conHtml(c){const p=P(c.emp),tot=num(c.basic)+num(c.housing)+num(c.transport)+num(c.other);
+ return doc('عقد عمل — نموذج داخلي',`<p>أُبرم هذا العقد بين <b>${esc(H.cfg.company)}</b> (الطرف الأول) و<b>${esc(p.name)}</b> (الطرف الثاني) على الآتي:</p>${empTable({...p,position:c.position,basic:num(c.basic)})}
+ <ol><li>يعمل الطرف الثاني بوظيفة <b>${esc(c.position)}</b> اعتبارًا من <b>${esc(c.start)}</b> ولمدة <b>${esc(c.term)}</b>.</li>
+ <li>الأجر الشهري: أساسي ${money(c.basic)} د.إ${num(c.housing)?`، بدل سكن ${money(c.housing)}`:''}${num(c.transport)?`، بدل مواصلات ${money(c.transport)}`:''}${num(c.other)?`، بدلات أخرى ${money(c.other)}`:''}، بإجمالي <b>${money(tot)} د.إ</b>، ويُصرف عبر نظام حماية الأجور.</li>
+ <li>${esc(c.commission)}.</li><li>فترة التجربة ${esc(c.probation)} أشهر، وساعات العمل ${esc(c.hours)} ساعات يوميًا.</li>
+ <li>الإجازة السنوية 30 يومًا عن كل سنة خدمة بعد إتمام السنة الأولى، وفق قانون العمل.</li><li>فترة الإنذار عند إنهاء العقد ${esc(c.notice)} يومًا.</li>
+ <li>يلتزم الطرف الثاني بقواعد المرور وسياسات الشركة، ويتحمل المخالفات المرورية المرتكبة أثناء حيازته للمركبة، والعُهد المسلّمة إليه.</li>
+ <li>مكافأة نهاية الخدمة تُحسب على آخر راتب أساسي وفق المرسوم بقانون اتحادي رقم 33 لسنة 2021.</li>
+ <li>يخضع هذا العقد لقانون العمل الإماراتي، ويسود العقد الرسمي المسجل لدى وزارة الموارد البشرية والتوطين عند أي تعارض.</li></ol>${sigs('الطرف الثاني (الموظف)','الموارد البشرية','الطرف الأول (الشركة)')}`)}
+
+/* settings */
+V.setup=()=>`<h2>إعدادات الموارد البشرية</h2><p class="lead">الأسماء التي تظهر على النماذج المطبوعة</p>
+ <div class="card"><form id="cfgForm" class="frm">${F('company','اسم الشركة',H.cfg.company)}${F('hrName','مسؤول الموارد البشرية',H.cfg.hrName)}${F('mgrName','المدير المعتمد',H.cfg.mgrName)}<div class="wide r"><button class="pri" type="submit">حفظ</button></div></form></div>
+ <div class="card"><h3>النسخ الاحتياطي</h3><div class="bar"><button data-act="backup">تنزيل نسخة احتياطية</button><label class="sm" style="display:flex;gap:8px;align-items:center">استعادة<input type="file" id="restore" accept=".json" style="width:auto"></label></div></div>`;
+
+/* ---------- shell ---------- */
+const {draw}=shell({title:'الموارد البشرية',sub:'اتجاهات لخدمات التوصيل',tabs:[['overview','الرئيسية'],['people','الموظفون'],['contracts','العقود'],['advances','السلف'],['custody','العُهد'],['warnings','الإنذارات والجزاءات'],['leaves','الإجازات'],['setup','الإعدادات']],views:V,
+ onClick(a,b){const id=b.dataset.id;switch(a){
+  case 'addStaff':staffForm();break;case 'editStaff':staffForm(id);break;
+  case 'addAdv':advForm();break;case 'advOk':ask('الموافقة على السلفة وتقسيطها على الرواتب؟',()=>advApprove(id));break;case 'advNo':H.advances[id].status='rejected';persist();break;
+  case 'advPrint':{const a=H.advances[id],p=P(a.emp);printHtml('سلفة-'+p.code,doc('طلب وإقرار سلفة',empTable(p)+`<table><tr><th>المبلغ</th><td>${money(a.amount)} د.إ</td><th>عدد الأقساط</th><td>${a.inst}</td></tr><tr><th>القسط الشهري</th><td>${money(num(a.amount)/num(a.inst))} د.إ</td><th>أول شهر خصم</th><td>${esc(monthName(a.start))}</td></tr><tr><th>السبب</th><td colspan="3">${esc(a.reason||'')}</td></tr></table><p>أقر أنا الموقع أدناه باستلام المبلغ المذكور كسلفة، وأوافق على خصمها من راتبي على الأقساط المبينة، وعلى خصم المتبقي من مستحقاتي عند انتهاء الخدمة.</p>`+sigs()));break}
+  case 'addCus':cusForm();break;case 'cusRet':cusReturn(id);break;
+  case 'cusPrint':{const c=H.custody[id],p=P(c.emp);printHtml('عهدة-'+p.code,doc('نموذج تسليم واستلام عهدة',empTable(p)+`<table><tr><th>العهدة</th><th>الرقم التسلسلي</th><th>القيمة</th><th>تاريخ التسليم</th><th>تاريخ الاستلام</th><th>الحالة</th></tr><tr><td>${esc(c.item)}</td><td>${esc(c.serial||'')}</td><td>${money(c.value)}</td><td>${esc(c.issued)}</td><td>${esc(c.returned||'')}</td><td>${esc(c.cond||'لدى الموظف')}</td></tr></table><p>أقر باستلام العهدة الموضحة بحالة سليمة، وأتعهد بالمحافظة عليها وإعادتها عند الطلب أو عند انتهاء الخدمة، وأتحمل قيمتها في حال الفقد أو التلف الناتج عن الإهمال.</p>`+sigs('توقيع المستلم')));break}
+  case 'addWarn':warnForm();break;
+  case 'warnPrint':{const w=H.warnings[id],p=P(w.emp);printHtml('إنذار-'+p.code,doc('إشعار '+w.level,empTable(p)+`<p>بالإشارة إلى ما بدر منك بتاريخ <b>${esc(w.date)}</b>: <b>${esc(w.reason)}</b>،</p><p>نوجه إليك <b>${esc(w.level)}</b>${num(w.amount)?`، مع جزاء خصم ${w.days} يوم من الأجر الأساسي بقيمة ${money(w.amount)} د.إ`:''}. ونأمل الالتزام بأنظمة العمل وعدم تكرار ذلك، علمًا بأن التكرار يعرّضك لإجراءات أشد وفق لائحة الجزاءات.</p>`+sigs('توقيع الموظف بالعلم')));break}
+  case 'addLeave':leaveForm();break;case 'lvOk':ask('الموافقة على الإجازة؟',()=>leaveApprove(id));break;case 'lvNo':H.leaves[id].status='rejected';persist();break;
+  case 'lvPrint':{const l=H.leaves[id],p=P(l.emp),lb=leaveBal(p);printHtml('إجازة-'+p.code,doc('نموذج طلب إجازة',empTable(p)+`<table><tr><th>نوع الإجازة</th><td>${LTYPES[l.type][0]}</td><th>عدد الأيام</th><td>${l.days}</td></tr><tr><th>من</th><td>${esc(l.from)}</td><th>إلى</th><td>${esc(l.to)}</td></tr><tr><th>الرصيد السنوي</th><td>${lb?fm(lb.bal,1)+' يوم':'—'}</td><th>الحالة</th><td>${ST[l.status][0]}</td></tr></table>`+sigs()));break}
+  case 'addCon':conForm();break;case 'conPrint':{const c=H.contracts[id];printHtml('عقد-'+P(c.emp).code,conHtml(c));break}
+  case 'pplXlsx':exportX('الموظفون',[['الموظفون',[['الكود','الاسم','النوع','الوظيفة','الجنسية','الالتحاق','الأساسي','رصيد الإجازة','الحالة'],...people().map(p=>{const lb=leaveBal(p);return [p.code,p.name,p.kind,p.position,p.nat,p.joined,p.basic,lb?+lb.bal.toFixed(1):'',p.status]})]]]);break;
+  case 'backup':saveFile('نسخة-الموارد-البشرية-'+today()+'.json',new Blob([JSON.stringify({app:'itejahat-hr',data:H})],{type:'application/json'}));break;
+ }},
+ onChange(t){if(t.id==='restore'&&t.files[0]){t.files[0].text().then(s=>{try{const j=JSON.parse(s);if(j.app!=='itejahat-hr')throw 0;ask('استبدال بيانات الموارد البشرية الحالية بالنسخة؟',()=>{H=Object.assign(structuredClone(DEF),j.data);persist();toast('تمت الاستعادة')})}catch(e){toast('ملف غير صالح')}});t.value=''}},
+ onSubmit(f,o){if(f.id==='cfgForm'){H.cfg={...H.cfg,...o};persist();toast('تم الحفظ')}}
+});
+}
+</script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("../../sw.js",{scope:"../../"}).catch(()=>{})</script>
+</body>
+</html>
