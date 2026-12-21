@@ -416,7 +416,7 @@ function perf(ym){
 }
 function docItems(){
  const out=[],add=(who,kind,date,link,did,dk)=>{if(date)out.push({who,kind,date,left:daysTo(date),link,did,dk})};
- for(const d of drvList()){add(d.name,'رخصة القيادة',d.licExp,'drivers',d.id,'lic');add(d.name,'الهوية الإماراتية',d.eidExp,'drivers',d.id,'eid');add(d.name,'الإقامة / التأشيرة',d.visaExp,'drivers',d.id,'visa');add(d.name,'بطاقة العمل',d.lcExp,'drivers',d.id,'lc');add(d.name,'التأمين الصحي',d.medExp,'drivers',d.id,'med')}
+ for(const d of drvList()){add(d.name,'رخصة القيادة',d.licExp,'drivers',d.id,'lic');add(d.name,'الهوية الإماراتية',d.eidExp,'drivers',d.id,'eid');add(d.name,'الإقامة / التأشيرة',d.visaExp,'drivers',d.id,'visa')}
  for(const v of vehList()){add('مركبة '+(v.plate||''),'ملكية المركبة',v.regExp,'fleet');add('مركبة '+(v.plate||''),'تأمين المركبة',v.insExp,'fleet')}
  return out.sort((a,b)=>a.left-b.left);
 }
@@ -475,12 +475,14 @@ V.dashboard=()=>{
 };
 
 V.drivers=()=>{
- const q=UI.q.trim(),all=drvList(true).filter(d=>!q||[d.name,d.code,d.phone,d.platform,d.platId].join(' ').includes(q));
+ const miss=d=>[!d.platId&&'Noon ID',!d.docs?.eid&&'صورة الهوية',!d.docs?.lic&&'صورة الرخصة',!d.vehicleId&&'السيارة',!d.eidExp&&'انتهاء الهوية'].filter(Boolean);
+ const q=UI.q.trim(),all=drvList(true).filter(d=>!q||[d.name,d.code,d.phone,d.platId,S.vehicles[d.vehicleId]?.plate].join(' ').toLowerCase().includes(q.toLowerCase())).filter(d=>UI.dMiss!=='1'||(d.status!=='مستقيل'&&miss(d).length));
+ const nMiss=drvList().filter(d=>miss(d).length).length;
  return `<h2>السائقون</h2><p class="lead">البيانات الأساسية، الراتب وسعر الطلب، المركبة المخصصة وتواريخ انتهاء المستندات</p>
- <div class="bar"><input class="grow" id="q" type="search" placeholder="بحث بالاسم أو الكود أو الهاتف" value="${esc(UI.q)}"><button class="pri" data-act="addDriver">+ سائق جديد (أو من صورة الهوية)</button><button data-act="exportDrivers">تصدير Excel</button></div>
- ${all.length?`<div class="scroll"><table class="stack"><thead><tr><th>الكود</th><th>الاسم</th><th>الهاتف</th><th>الحالة</th><th>المركبة</th><th class="n">الراتب الأساسي</th><th class="n">سعر الطلب</th><th>أقرب انتهاء</th><th></th></tr></thead><tbody>
- ${all.map(d=>{const v=S.vehicles[d.vehicleId];const ex=[d.licExp,d.eidExp,d.visaExp,d.lcExp,d.medExp].filter(Boolean).sort()[0];
-  return `<tr><td>${esc(d.code)}</td><td><b>${esc(d.name)}</b><div class="sm">${d.dtype==='own'?'🚗 بسيارته الخاصة':'🏢 بسيارة الشركة'}${csOf(d.id).length?` · <a href="#carsales">${csIsOut(d.id)?'أوت سورس':'إن سورس'} · مشتري سيارة</a>`:''}</div></td><td dir="ltr" style="text-align:end">${esc(d.phone)}</td><td><span class="pill ${d.status==='نشط'?'p-ok':d.status==='مستقيل'?'p-mute':'p-warn'}">${esc(d.status||'نشط')}</span></td><td>${esc(v?v.plate:'—')}</td><td class="n">${money(d.basic)}</td><td class="n">${d.rate!==''&&d.rate!=null?money(d.rate):'<span class="sm">افتراضي</span>'}</td><td>${ex?docPill(daysTo(ex)):'—'}</td><td><div class="r"><button class="lnk" data-act="editDriver" data-id="${esc(d.id)}">تعديل</button><button class="lnk" data-act="statement" data-id="${esc(d.id)}">كشف</button></div></td></tr>`}).join('')}
+ <div class="bar"><input class="grow" id="q" type="search" placeholder="بحث بالاسم أو الكود أو Noon ID أو اللوحة" value="${esc(UI.q)}"><select id="dMiss" aria-label="الفلتر"><option value="">كل السائقين</option><option value="1"${UI.dMiss==='1'?' selected':''}>ملفات ناقصة (${nMiss})</option></select><button class="pri" data-act="addDriver">+ سائق جديد (أو من صورة الهوية)</button><button data-act="exportDrivers">تصدير Excel</button></div>
+ ${all.length?`<div class="scroll"><table class="stack"><thead><tr><th>الكود</th><th>الاسم</th><th>Noon ID</th><th>الهاتف</th><th>الحالة</th><th>السيارة</th><th class="n">الراتب الأساسي</th><th class="n">سعر الطلب</th><th>أقرب انتهاء</th><th></th></tr></thead><tbody>
+ ${all.map(d=>{const v=S.vehicles[d.vehicleId];const ex=[d.licExp,d.eidExp,d.visaExp].filter(Boolean).sort()[0];
+  return `<tr><td>${esc(d.code)}</td><td><b>${esc(d.name)}</b>${miss(d).length&&d.status!=='مستقيل'?`<div class="sm p-warn">ناقص: ${miss(d).join('، ')}</div>`:''}<div class="sm">${d.dtype==='own'?'🚗 بسيارته الخاصة':'🏢 بسيارة الشركة'}${csOf(d.id).length?` · <a href="#carsales">${csIsOut(d.id)?'أوت سورس':'إن سورس'} · مشتري سيارة</a>`:''}</div></td><td dir="ltr" style="text-align:end">${esc(d.platId||'—')}</td><td dir="ltr" style="text-align:end">${esc(d.phone)}</td><td><span class="pill ${d.status==='نشط'?'p-ok':d.status==='مستقيل'?'p-mute':'p-warn'}">${esc(d.status||'نشط')}</span></td><td>${v?`<b dir="ltr">${esc(v.plate)}</b><div class="sm">${esc(String(v.type||'').replace(' (Sedan)',''))}</div>`:'—'}</td><td class="n">${money(d.basic)}</td><td class="n">${d.rate!==''&&d.rate!=null?money(d.rate):'<span class="sm">افتراضي</span>'}</td><td>${ex?docPill(daysTo(ex)):'—'}</td><td><div class="r"><button class="lnk" data-act="editDriver" data-id="${esc(d.id)}">تعديل</button><button class="lnk" data-act="statement" data-id="${esc(d.id)}">كشف</button></div></td></tr>`}).join('')}
  </tbody></table></div>`:`<div class="empty">${ART.empty(140)}${q?'لا نتائج للبحث':'لا يوجد سائقون بعد. اضغط «سائق جديد» أو استورد من Excel في الإعدادات.'}</div>`}`;
 };
 
@@ -618,7 +620,7 @@ V.import=()=>{
 
 
 /* ======== قراءة المستندات (OCR) ======== */
-const DOCK=[['eid','الهوية الإماراتية'],['lic','رخصة القيادة'],['visa','الإقامة / التأشيرة'],['lc','بطاقة العمل'],['med','التأمين الصحي']];
+const DOCK=[['eid','الهوية الإماراتية'],['lic','رخصة القيادة'],['visa','الإقامة / التأشيرة']];
 const DOCN=Object.fromEntries(DOCK);
 const MON={JAN:1,FEB:2,MAR:3,APR:4,MAY:5,JUN:6,JUL:7,AUG:8,SEP:9,SEPT:9,OCT:10,NOV:11,DEC:12};
 function ocrDates(t){
@@ -750,7 +752,7 @@ async function docPick(kind,file){
 const docLink=(did,k,lbl='عرض')=>{const m=S.drivers[did]?.docs?.[k];if(!m)return '';return m.asset?`<a href="/_blob/${encodeURIComponent(m.asset)}" target="_blank" rel="noopener">${lbl}</a>`:`<button type="button" class="lnk" data-act="docOpen" data-id="${esc(did)}" data-k="${k}">${lbl}</button>`};
 function docBlock(id,d){
  return `<div class="sep">📎 المستندات: ارفع صورة أو PDF فتتعبّى البيانات تلقائيًا</div>
- ${DOCK.map(([k,t])=>{const m=d.docs?.[k];return `<div class="wide" style="display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:8px;align-items:center;border-bottom:1px dashed var(--line);padding:6px 0"><label style="flex-direction:column">${t}<input type="file" accept="image/*,application/pdf" data-docfile="${k}" style="min-height:0;padding:4px"></label><span class="sm" data-docst="${k}">${m?`محفوظ (${esc(m.at||'')}) · ${id?docLink(id,k):''}`:'لم يُرفع'}</span></div>`}).join('')}
+ ${DOCK.map(([k,t])=>{const m=d.docs?.[k];return `<div class="wide" style="display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:8px;align-items:center;border-bottom:1px dashed var(--line);padding:6px 0"><label style="flex-direction:column">${t}<input type="file" accept="image/*,application/pdf" data-docfile="${k}" style="min-height:0;padding:4px"></label><span class="sm" data-docst="${k}">${m?`محفوظ (${esc(m.at||'')}) · ${id?docLink(id,k):''}`:''}</span></div>`}).join('')}
  <p class="wide sm">البيانات المقروءة تظهر مظلّلة بالأصفر: راجعها قبل الحفظ، لأن القراءة التلقائية ممكن تغلط في رقم.</p>`;
 }
 
@@ -1303,8 +1305,13 @@ function driverForm(id){
  DOCP={};openModal(id?'تعديل بيانات السائق':'سائق جديد',`<div class="frm">
   ${docBlock(id,d)}
   <div class="sep">البيانات الأساسية</div>
-  ${F('code','الكود',d.code,'text','required')}${F('name','الاسم الكامل',d.name,'text','required')}${F('phone','الهاتف',d.phone,'tel','dir="ltr"')}${F('nat','الجنسية',d.nat)}${F('eidNo','رقم الهوية الإماراتية',d.eidNo,'text','dir="ltr"')}${F('dob','تاريخ الميلاد',d.dob,'date')}
-  ${SEL('dtype','نوع السائق',DTYPES,d.dtype||'co')}<input type="hidden" name="platform" value="${esc(d.platform||'نون')}">${F('platId','رقم السائق في نون (Rider ID)',d.platId,'text','dir="ltr"')}${SEL('status','الحالة',DSTAT,d.status)}${F('joined','تاريخ الالتحاق',d.joined,'date')}${SEL('vehicleId','المركبة المخصصة',vs,d.vehicleId)}
+  ${F('code','الكود',d.code,'text','required')}${F('name','الاسم الكامل',d.name,'text','required')}${F('platId','Noon ID (رقم السائق في نون)',d.platId,'text','dir="ltr"')}${F('phone','الهاتف',d.phone,'tel','dir="ltr"')}${F('nat','الجنسية',d.nat)}${F('eidNo','رقم الهوية الإماراتية',d.eidNo,'text','dir="ltr"')}${F('dob','تاريخ الميلاد',d.dob,'date')}
+  <input type="hidden" name="platform" value="${esc(d.platform||'نون')}">${SEL('status','الحالة',DSTAT,d.status)}${F('joined','تاريخ الالتحاق',d.joined,'date')}
+  <div class="sep">السيارة</div>
+  ${SEL('dtype','نوع السائق',DTYPES,d.dtype||'co')}
+  ${SEL('vehicleId','السيارة',[['','— بدون سيارة —'],...vehList().map(v=>[v.id,v.plate+(v.own==='ملك السائق'?' (خاصة)':'')]),['__new','+ إضافة سيارة جديدة']],d.vehicleId)}
+  ${F('newPlate','رقم لوحة السيارة الجديدة','','text','dir="ltr"')}
+  ${SEL('vehType','نوع السيارة',VTYPES,S.vehicles[d.vehicleId]?.type||'سيدان (Sedan)')}
   <div class="sep">الراتب والهدف</div>
   ${F('basic','الراتب الأساسي',d.basic,'number','step="0.01" min="0"')}${F('rate','سعر الطلب (فارغ = الافتراضي)',d.rate,'number','step="0.01" min="0"')}${F('target','هدف الطلبات الشهري (فارغ = الافتراضي)',d.target,'number','min="0"')}${F('fuelDaily','بدل الوقود اليومي (فارغ = حسب نوع السيارة، ولا يُصرف لسائق بسيارته)',d.fuelDaily,'number','step="0.01" min="0"')}${F('licNo','رقم رخصة القيادة',d.licNo)}
   <div class="sep">التكاليف الشاملة (فارغ = القيمة الافتراضية من الإعدادات)</div>
@@ -1312,11 +1319,17 @@ function driverForm(id){
   <div class="sep">بيانات تحويل الراتب (WPS)</div>
   ${F('molId','الرقم الشخصي لدى الوزارة (14 رقمًا)',d.molId,'text','dir="ltr" inputmode="numeric"')}${F('agentId','رمز بنك السائق (Routing 9 أرقام)',d.agentId,'text','dir="ltr" inputmode="numeric"')}${F('iban','IBAN أو رقم بطاقة الرواتب',d.iban,'text','dir="ltr"')}
   <div class="sep">تواريخ انتهاء المستندات</div>
-  ${F('visaFile','رقم ملف الإقامة / UID',d.visaFile,'text','dir="ltr"')}${F('medNo','رقم بطاقة التأمين الصحي',d.medNo,'text','dir="ltr"')}${F('licExp','رخصة القيادة',d.licExp,'date')}${F('eidExp','الهوية الإماراتية',d.eidExp,'date')}${F('visaExp','الإقامة / التأشيرة',d.visaExp,'date')}${F('lcExp','بطاقة العمل',d.lcExp,'date')}${F('medExp','التأمين الصحي',d.medExp,'date')}
+  ${F('eidExp','الهوية الإماراتية',d.eidExp,'date')}${F('licExp','رخصة القيادة',d.licExp,'date')}${F('visaExp','الإقامة / التأشيرة',d.visaExp,'date')}${F('visaFile','رقم ملف الإقامة / UID',d.visaFile,'text','dir="ltr"')}
   <label class="wide">ملاحظات<textarea name="note" rows="2">${esc(d.note||'')}</textarea></label></div>`,
- o=>{const nid=id||uid('d'),oldV=id?S.drivers[id]?.vehicleId||'':'';if(o.vehicleId!==oldV){const dt=today();if(oldV)logAssign(oldV,'',dt);if(o.vehicleId)logAssign(o.vehicleId,nid,dt)}if(o.vehicleId)for(const [k,x] of Object.entries(S.drivers))if(k!==nid&&x.vehicleId===o.vehicleId){put('drivers',k,{...x,vehicleId:''});toast('نُقلت المركبة من '+x.name)}const base={...(id?S.drivers[id]:{}),...o},pend=Object.entries(DOCP).filter(([,v])=>v);closeModal();put('drivers',nid,base);toast('تم الحفظ');
+ o=>{const nid=id||uid('d');
+  if(o.vehicleId==='__new'){const pl=String(o.newPlate||'').trim();if(!pl){toast('أدخل رقم لوحة السيارة الجديدة');return}const ex=vehList().find(v=>pkey(v.plate)===pkey(pl));if(ex)o.vehicleId=ex.id;else{const vid=uid('v');put('vehicles',vid,{plate:pl,type:o.vehType||'سيدان (Sedan)',own:o.dtype==='own'?'ملك السائق':'ملك الشركة'});o.vehicleId=vid}}
+  if(o.vehicleId&&S.vehicles[o.vehicleId]){const v=S.vehicles[o.vehicleId],nw={...v};if(o.vehType&&VTYPES.includes(o.vehType))nw.type=o.vehType;nw.own=o.dtype==='own'?'ملك السائق':(v.own==='ملك السائق'?'ملك الشركة':v.own);if(nw.type!==v.type||nw.own!==v.own)put('vehicles',o.vehicleId,nw)}
+  delete o.newPlate;delete o.vehType;
+  const oldV=id?S.drivers[id]?.vehicleId||'':'';if(o.vehicleId!==oldV){const dt=today();if(oldV)logAssign(oldV,'',dt);if(o.vehicleId)logAssign(o.vehicleId,nid,dt)}if(o.vehicleId)for(const [k,x] of Object.entries(S.drivers))if(k!==nid&&x.vehicleId===o.vehicleId){put('drivers',k,{...x,vehicleId:''});toast('نُقلت المركبة من '+x.name)}const base={...(id?S.drivers[id]:{}),...o},pend=Object.entries(DOCP).filter(([,v])=>v);closeModal();put('drivers',nid,base);toast('تم الحفظ');
   if(pend.length)(async()=>{const docs={...(base.docs||{})};for(const [k,v] of pend){const m=await docSave(nid,k,v);if(m)docs[k]=m}put('drivers',nid,{...(S.drivers[nid]||base),docs});toast('حُفظت صور المستندات ('+pend.length+')')})();DOCP={}},
  id?`<button type="button" class="del" data-act="driverDel" data-id="${esc(id)}" style="margin-inline-end:auto">حذف السائق</button>`:'');
+ const f=$('#mForm'),lab=n=>f.elements[n].closest('label'),sync=()=>{const vv=f.vehicleId.value,nw=vv==='__new';lab('newPlate').style.display=nw?'':'none';lab('vehType').style.display=vv?'':'none';if(vv&&!nw&&S.vehicles[vv]&&VTYPES.includes(S.vehicles[vv].type))f.vehType.value=S.vehicles[vv].type;f.fuelDaily.closest('label').style.display=f.dtype.value==='own'?'none':''};
+ f.vehicleId.addEventListener('change',sync);f.dtype.addEventListener('change',sync);sync();
 }
 function histBlock(id){
  const v=S.vehicles[id],hs=(v.hist||[]).slice().sort((a,b)=>b.from.localeCompare(a.from));
@@ -1471,9 +1484,9 @@ const EX={
  exportInv(){const ym=UI.month,po=platOrders(ym);exportX('فواتير-المنصات-'+ym,[['الفواتير',[['المنصة','رقم الفاتورة','التاريخ','الطلبات','سعر الطلب','قبل الضريبة','الضريبة','الإجمالي','المحصل','الفرق'],...PLATFORMS.filter(p=>po[p]||S.invoices[invId(ym,p)]).map(p=>{const i=S.invoices[invId(ym,p)];return i&&i.no?[p,i.no,i.date,i.orders,i.rate,i.sub,i.vat,i.total,num(i.received),+(i.total-num(i.received)).toFixed(2)]:[p,'لم تصدر','',po[p]||0,platRate(p),'','','','','']})]]])},
  exportFuelPay(){const ym=UI.month,FP=fuelPay(ym);exportX('بدل-الوقود-'+ym,[['الملخص',[['الكود','السائق','السيارة','اللوحة','البدل اليومي','أيام الحضور','البدل','الزيادات','الإجمالي','الطلبات','وقود/طلب'],...Object.values(FP).map(x=>{const v=S.vehicles[x.d.vehicleId]||{};return [x.d.code,x.d.name,v.type||'',v.plate||'',x.daily,x.days,+x.allow.toFixed(2),+x.top.toFixed(2),+x.total.toFixed(2),x.orders,x.orders?+(x.total/x.orders).toFixed(2):'']})]],['الزيادات',[['التاريخ','الكود','السائق','المبلغ','الطريقة','ملاحظة'],...Object.values(FP).flatMap(x=>x.tops.map(e=>[e.date,x.d.code,x.d.name,num(e.amount),e.method,e.note||'']))]]])},
  exportDocs(){exportX('المستندات',[['المستندات',[['الاسم','المستند','تاريخ الانتهاء','الأيام المتبقية'],...docItems().map(x=>[x.who,x.kind,x.date,x.left])]]])},
- tpl(){exportX('قالب-استيراد-السائقين',[['السائقون',[DCOLS.map(c=>c[1]),['DRV-001','مثال: محمد أحمد','شركة','0501234567','باكستان','نون','NN-10023','نشط','2026-01-01','',2000,7,500,'','2027-05-01','2027-03-15','2027-03-15','2027-03-15','2027-03-15']]]])}
+ tpl(){exportX('قالب-استيراد-السائقين',[['السائقون',[DCOLS.map(c=>c[1]),['DRV-001','مثال: محمد أحمد','شركة','0501234567','باكستان','NN-10023','نشط','2026-01-01','',2000,7,500,'','2027-05-01','2027-03-15','2027-03-15']]]])}
 };
-const DCOLS=[['code','الكود'],['name','الاسم'],['dtype','نوع السائق'],['phone','الهاتف'],['nat','الجنسية'],['platform','المنصة'],['platId','رقم المنصة'],['status','الحالة'],['joined','تاريخ الالتحاق'],['vehicle','لوحة المركبة'],['basic','الراتب الأساسي'],['rate','سعر الطلب'],['target','الهدف الشهري'],['licNo','رقم الرخصة'],['licExp','انتهاء الرخصة'],['eidExp','انتهاء الهوية'],['visaExp','انتهاء الإقامة'],['lcExp','انتهاء بطاقة العمل'],['medExp','انتهاء التأمين الصحي']];
+const DCOLS=[['code','الكود'],['name','الاسم'],['dtype','نوع السائق'],['phone','الهاتف'],['nat','الجنسية'],['platId','Noon ID'],['status','الحالة'],['joined','تاريخ الالتحاق'],['vehicle','لوحة المركبة'],['basic','الراتب الأساسي'],['rate','سعر الطلب'],['target','الهدف الشهري'],['licNo','رقم الرخصة'],['licExp','انتهاء الرخصة'],['eidExp','انتهاء الهوية'],['visaExp','انتهاء الإقامة']];
 async function importFile(file){
  if(!self.XLSX){toast('مكتبة Excel لم تُحمّل بعد');return}
  try{
@@ -1482,9 +1495,9 @@ async function importFile(file){
   const byCode={};for(const [k,d] of Object.entries(S.drivers))byCode[String(d.code).trim()]=k;
   const byPlate={};for(const [k,v] of Object.entries(S.vehicles))byPlate[String(v.plate).trim()]=k;
   let n=0;
-  for(const r of rows){const o={};for(const [k,l] of DCOLS)o[k]=String(r[l]??r[k]??'').trim();
+  for(const r of rows){const o={};for(const [k,l] of DCOLS)o[k]=String(r[l]??r[k]??(k==='platId'?r['رقم المنصة']:'')??'').trim();
    if(!o.name||o.name.startsWith('مثال'))continue;
-   for(const k of ['joined','licExp','eidExp','visaExp','lcExp','medExp']){const v=o[k];if(v&&!/^\d{4}-\d{2}-\d{2}$/.test(v)){const t=new Date(v);o[k]=isNaN(t)?'':ds(t)}}
+   for(const k of ['joined','licExp','eidExp','visaExp']){const v=o[k];if(v&&!/^\d{4}-\d{2}-\d{2}$/.test(v)){const t=new Date(v);o[k]=isNaN(t)?'':ds(t)}}
    if(o.vehicle&&byPlate[o.vehicle])o.vehicleId=byPlate[o.vehicle];delete o.vehicle;
    o.dtype=/خاص|own|ملك/i.test(o.dtype)?'own':'co';if(!o.platform)o.platform='نون';
    if(!o.code)o.code=nextCode();if(!o.status)o.status='نشط';
@@ -1593,6 +1606,7 @@ document.addEventListener('change',e=>{
  else if(t.id==='fType'){UI.fType=t.value;render()}
  else if(t.id==='fStat'){UI.fStat=t.value;render()}
  else if(t.id==='docF'){UI.docF=t.value;render()}
+ else if(t.id==='dMiss'){UI.dMiss=t.value;render()}
  else if(t.dataset.docfile&&t.files[0]){docPick(t.dataset.docfile,t.files[0])}
  else if(t.id==='imp'&&t.files[0]){importFile(t.files[0]);t.value=''}
  else if(t.id==='impOrders'&&t.files[0]){readOrders(t.files[0]);t.value=''}
