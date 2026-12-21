@@ -53,7 +53,7 @@
  <div class="mods">
   <a class="mod" href="modules/drivers/" style="--c:var(--acc);--c2:var(--accdeep);--bg2:var(--accsoft)">
    <div class="pic" id="p1"></div><h2>متابعة السائقين</h2>
-   <p>الحضور والطلبات، استيراد المنصات، تسوية الكاش، المخالفات ومطابقتها، المركبات والوقود، التقييم، الربحية، الرواتب وWPS، الفواتير، والتسوية النهائية.</p>
+   <p>سائقو نون بسيارات الشركة وبسياراتهم الخاصة: الحضور والطلبات، بدل الوقود اليومي والزيادات، استيراد المنصات، تسوية الكاش، المخالفات ومطابقتها، المركبات والوقود، التقييم، الربحية، الرواتب وWPS، الفواتير، والتسوية النهائية.</p>
    <div class="st" id="s1"></div><span class="go">افتح الوحدة ←</span></a>
   <a class="mod" href="modules/finance/" style="--c:var(--band);--c2:var(--band);--bg2:var(--bandsoft)">
    <div class="pic" id="p2"></div><h2>المالية والمحاسبة</h2>
@@ -65,15 +65,15 @@
    <div class="st" id="s3"></div><span class="go">افتح الوحدة ←</span></a>
  </div>
  <div class="quick">
-  <a href="modules/drivers/#attendance">🕒 تسجيل حضور اليوم</a><a href="modules/drivers/#import">📥 استيراد طلبات المنصات</a><a href="modules/drivers/#payroll">💰 رواتب الشهر</a><a href="modules/finance/#bank">🏦 التسوية البنكية</a><a href="modules/hr/#advances">💵 طلب سلفة</a><a href="modules/drivers/#documents">🪪 المستندات المنتهية</a>
+  <a href="modules/drivers/#attendance">🕒 تسجيل حضور اليوم</a><a href="modules/drivers/#fuelpay">⛽ بدل الوقود</a><a href="modules/drivers/#import">📥 استيراد طلبات نون</a><a href="modules/drivers/#payroll">💰 رواتب الشهر</a><a href="modules/finance/#bank">🏦 التسوية البنكية</a><a href="modules/hr/#advances">💵 طلب سلفة</a><a href="modules/drivers/#documents">🪪 المستندات المنتهية</a>
  </div>
- <p class="foot">البيانات محفوظة في هذا المتصفح على هذا الجهاز ولا تُرفع إلى GitHub. خذ نسخة احتياطية أسبوعيًا من «الإعدادات» داخل كل وحدة. الإصدار 2.0.0</p>
+ <p class="foot">البيانات محفوظة في هذا المتصفح على هذا الجهاز ولا تُرفع إلى GitHub. خذ نسخة احتياطية أسبوعيًا من «الإعدادات» داخل كل وحدة. الإصدار 2.1.0</p>
 </div>
 <script src="assets/art.js"></script>
 <script>
 {
  const $=s=>document.querySelector(s);
- $('#ride').innerHTML=ART.rider(170);$('#p1').innerHTML=ART.rider(190);$('#p2').innerHTML=ART.money(180);$('#p3').innerHTML=ART.team(190);
+ $('#ride').innerHTML=ART.car(190);$('#p1').innerHTML=ART.car(190);$('#p2').innerHTML=ART.money(180);$('#p3').innerHTML=ART.team(190);
  const h=new Date().getHours();$('#greet').textContent=(h<12?'☀️ صباح الخير':h<18?'🌤 مساء الخير':'🌙 مساء الخير')+' — '+new Date().toLocaleDateString('ar-AE',{weekday:'long',day:'numeric',month:'long'});
  const put=(id,items)=>{const el=$(id);for(const [v,l] of items){const d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('span');b.textContent=v;s.textContent=l;d.append(b,s);el.append(d)}};
  const get=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};

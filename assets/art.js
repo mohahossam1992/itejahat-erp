@@ -33,6 +33,22 @@ window.ART = (() => {
    <g class="art-wheel"><circle cx="78" cy="124" r="18" fill="#2a3156"/><circle cx="78" cy="124" r="8" fill="#e3e8f2"/><path d="M78 108v32M62 124h32" stroke="#8e98d3" stroke-width="2"/></g>
    <g class="art-wheel"><circle cx="168" cy="124" r="18" fill="#2a3156"/><circle cx="168" cy="124" r="8" fill="#e3e8f2"/><path d="M168 108v32M152 124h32" stroke="#8e98d3" stroke-width="2"/></g>
   </svg>`;
+  const car = (w = 260) => `<svg viewBox="0 0 260 160" width="${w}" role="img" aria-label="سيارة توصيل">${css}
+   <ellipse cx="134" cy="146" rx="104" ry="8" fill="#000" opacity=".07"/>
+   <g class="art-line" stroke="#8e98d3" stroke-width="4" stroke-linecap="round"><path d="M8 96h28"/><path d="M2 112h32"/><path d="M12 128h22"/></g>
+   <g class="art-bob">
+    <path d="M44 122v-26c0-6 4-10 10-12l26-8 22-24c4-4 9-6 15-6h58c8 0 14 3 19 9l20 24 14 4c7 2 12 8 12 15v24z" fill="#454f94"/>
+    <path d="M110 56h42v26h-62z" fill="#cfe6ff"/><path d="M158 56h8c5 0 9 2 12 6l16 20h-36z" fill="#cfe6ff"/>
+    <path d="M116 60l-14 18" stroke="#fff" stroke-width="3" opacity=".6"/>
+    <circle cx="134" cy="70" r="9" fill="#f2c9a0"/><path d="M125 67a9 9 0 0 1 18 0z" fill="#4caf5a"/><g class="art-blink"><circle cx="131" cy="70" r="1.6" fill="#2a3156"/></g><path d="M130 74q3 2 6 0" stroke="#2a3156" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+    <rect x="52" y="92" width="194" height="8" fill="#4caf5a"/>
+    <rect x="96" y="30" width="44" height="22" rx="4" fill="#f6a54c"/><path d="M96 38h44" stroke="#e08b2f" stroke-width="3"/><path d="M104 52v6M132 52v6" stroke="#2a3156" stroke-width="3"/>
+    <rect x="236" y="98" width="12" height="7" rx="3" fill="#ffd166"/><rect x="44" y="100" width="8" height="8" rx="2" fill="#f4a3a3"/>
+    <path d="M154 90h14" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+   </g>
+   <g class="art-wheel"><circle cx="86" cy="124" r="18" fill="#2a3156"/><circle cx="86" cy="124" r="8" fill="#e3e8f2"/><path d="M86 108v32M70 124h32" stroke="#8e98d3" stroke-width="2"/></g>
+   <g class="art-wheel"><circle cx="206" cy="124" r="18" fill="#2a3156"/><circle cx="206" cy="124" r="8" fill="#e3e8f2"/><path d="M206 108v32M190 124h32" stroke="#8e98d3" stroke-width="2"/></g>
+  </svg>`;
   const money = (w = 220) => `<svg viewBox="0 0 220 160" width="${w}" role="img" aria-label="رسم للمالية">${css}
    <ellipse cx="110" cy="148" rx="86" ry="7" fill="#000" opacity=".06"/>
    <rect x="34" y="40" width="120" height="100" rx="10" fill="#fff" stroke="#e3e8f2" stroke-width="3"/>
@@ -82,5 +98,5 @@ window.ART = (() => {
       requestAnimationFrame(step);
     });
   };
-  return { rider, money, team, docs, empty, countUp };
+  return { rider, car, money, team, docs, empty, countUp };
 })();

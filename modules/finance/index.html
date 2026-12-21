@@ -52,10 +52,16 @@ function month(ym){
  for(const i of Object.values(D.invoices||{}))if(i.no&&i.ym===ym){r.rev[i.platform]=(r.rev[i.platform]||0)+num(i.sub);r.revVat+=num(i.vat);r.invoices.push(i)}
  const cl=(D.closings||{})[ym];
  if(cl&&cl.status==='approved'){const t=cl.totals||{};r.closed=true;r.payroll=num(t.basic)-num(t.absDed)+num(t.comm)+num(t.plus);r.recovered=num(t.ded);r.payNet=num(t.net)}
- const k=c.fuelVatIncl==='yes'?5/105:0;
- for(const f of Object.values(D.fuel||{}))if(f.ym===ym)for(const e of f.entries||[]){const a=num(e.amount),v=a*k;if(e.kind==='وقود'){r.fuel+=a-v;r.fuelVat+=v}else{r.maint+=a-v;r.maintVat+=v}}
+ const k=c.fuelVatIncl==='yes'?5/105:0,dc=D.cfg||{},allow=dc.fuelMode!=='entries';
+ for(const f of Object.values(D.fuel||{}))if(f.ym===ym)for(const e of f.entries||[]){const a=num(e.amount),v=a*k;if(e.kind==='وقود'){if(allow)continue;r.fuel+=a-v;r.fuelVat+=v}else{r.maint+=a-v;r.maintVat+=v}}
+ if(allow){
+  for(const a of Object.values(D.att||{})){if(a.ym!==ym)continue;const d=(D.drivers||{})[a.driverId];if(!d||d.dtype==='own')continue;
+   const daily=d.fuelDaily!==''&&d.fuelDaily!=null?num(d.fuelDaily):/MPV/i.test((D.vehicles||{})[d.vehicleId]?.type||'')?num(dc.fuelMPV??60):num(dc.fuelSedan??45);
+   r.fuel+=Object.values(a.days||{}).filter(x=>x.s==='P').length*daily}
+  for(const f of Object.values(D.fuelpay||{}))if(f.ym===ym)for(const e of f.entries||[])r.fuel+=num(e.amount);
+ }
  const active=Object.values(D.att||{}).some(x=>x.ym===ym)||Object.values(D.fuel||{}).some(x=>x.ym===ym)||!!cl;
- if(c.vehRent==='yes'&&active)for(const v of Object.values(D.vehicles||{}))r.vehRent+=num(v.rent);
+ if(c.vehRent==='yes'&&active)for(const v of Object.values(D.vehicles||{}))if(v.own!=='ملك السائق')r.vehRent+=num(v.rent);
  for(const x of Object.values(FD.income))if(String(x.date).slice(0,7)===ym){r.otherInc+=num(x.net);r.otherIncVat+=num(x.vat)}
  for(const x of Object.values(FD.expenses))if(String(x.date).slice(0,7)===ym){r.exp[x.cat]=(r.exp[x.cat]||0)+num(x.net);if(x.rec!=='no')r.expVat+=num(x.vat)}
  r.revTotal=Object.values(r.rev).reduce((a,b)=>a+b,0)+r.otherInc+r.recovered;
@@ -72,7 +78,7 @@ const monthBar=()=>`<button data-act="mprev" aria-label="الشهر السابق
 V.overview=()=>{
  const r=month(UI.month),six=last(6).map(month),mx=Math.max(1,...six.map(x=>Math.max(x.revTotal,x.cos+x.opex)));
  const unmatched=Object.values(FD.bank).filter(b=>!b.match).length;
- const costs=[['رواتب السائقين',r.payroll],['وقود',r.fuel],['صيانة',r.maint],['إيجار المركبات',r.vehRent],...Object.entries(r.exp)].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);const cm=Math.max(1,...costs.map(x=>x[1]));
+ const costs=[['رواتب السائقين',r.payroll],['وقود (بدل يومي وزيادات)',r.fuel],['صيانة',r.maint],['إيجار المركبات',r.vehRent],...Object.entries(r.exp)].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);const cm=Math.max(1,...costs.map(x=>x[1]));
  const margin=r.revTotal?r.profit/r.revTotal*100:0;
  return `<div class="hero"><div><h2>${r.revTotal?`${r.profit>=0?'ربح':'خسارة'} ${money(Math.abs(r.profit))} د.إ في ${monthName(UI.month)}`:'لوحة المالية'}</h2><p class="lead" style="margin:0">الإيراد من فواتير المنصات، والتكاليف من رواتب السائقين المعتمدة والوقود والمصروفات المسجلة هنا</p><div class="bar" style="margin:14px 0 0">${monthBar()}</div></div><div class="art">${ART.money(220)}</div></div>
  ${!r.closed?`<div class="note warn">رواتب ${monthName(UI.month)} لم تُعتمد بعد في وحدة السائقين، فتكلفة الرواتب صفر حتى الاعتماد.</div>`:''}
@@ -128,6 +134,7 @@ function candidates(){
  for(const i of Object.values(D.invoices||{}))if(i.no&&num(i.received)>0)out.push({t:'inv',id:i.no,amt:num(i.received),date:i.receivedAt||i.date,label:`تحصيل فاتورة ${i.no} (${i.platform})`});
  for(const [id,x] of Object.entries(FD.income))out.push({t:'inc',id,amt:num(x.total||num(x.net)+num(x.vat)),date:x.date,label:`إيراد: ${x.source}`});
  for(const [id,x] of Object.entries(FD.expenses))out.push({t:'exp',id,amt:-num(x.total||num(x.net)+num(x.vat)),date:x.date,label:`مصروف: ${x.cat}${x.vendor?' — '+x.vendor:''}`});
+ for(const f of Object.values(D.fuelpay||{}))for(const e of f.entries||[])if(e.method==='تحويل')out.push({t:'top',id:e.id,amt:-num(e.amount),date:e.date,label:`زيادة بنزين — ${(D.drivers||{})[f.driverId]?.name||''}`});
  for(const [ym,c] of Object.entries(D.closings||{}))if(c.status==='approved')out.push({t:'pay',id:ym,amt:-num(c.totals?.net),date:ym+'-'+p2(daysIn(ym)),label:`رواتب السائقين ${monthName(ym)} (WPS)`});
  return out;
 }
@@ -181,7 +188,7 @@ V.pl=()=>{
  <tr class="h"><td colspan="${ms.length+2}">الإيرادات</td></tr>
  ${plats.map(p=>row('خدمات توصيل — '+esc(p),r=>r.rev[p]||0)).join('')}${row('إيرادات أخرى',r=>r.otherInc)}${row('مسترد من السائقين (خصومات)',r=>r.recovered)}${row('إجمالي الإيرادات',r=>r.revTotal,'t')}
  <tr class="h"><td colspan="${ms.length+2}">تكلفة الخدمة</td></tr>
- ${row('رواتب وعمولات السائقين',r=>r.payroll)}${row('وقود',r=>r.fuel)}${row('صيانة ورسوم مركبات',r=>r.maint)}${row('إيجار المركبات',r=>r.vehRent)}${row('إجمالي تكلفة الخدمة',r=>r.cos,'t')}${row('مجمل الربح',r=>r.revTotal-r.cos,'t')}
+ ${row('رواتب وعمولات السائقين',r=>r.payroll)}${row('وقود (بدل يومي وزيادات)',r=>r.fuel)}${row('صيانة ورسوم مركبات',r=>r.maint)}${row('إيجار المركبات',r=>r.vehRent)}${row('إجمالي تكلفة الخدمة',r=>r.cos,'t')}${row('مجمل الربح',r=>r.revTotal-r.cos,'t')}
  <tr class="h"><td colspan="${ms.length+2}">مصروفات التشغيل</td></tr>
  ${cats.map(c=>row(esc(c),r=>r.exp[c]||0)).join('')}${row('إجمالي مصروفات التشغيل',r=>r.opex,'t')}
  ${row('صافي الربح',r=>r.profit,'np'+(tot.p<0?' neg':''))}
