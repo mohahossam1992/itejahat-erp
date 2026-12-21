@@ -43,7 +43,7 @@ const ST={pending:['بانتظار الموافقة','p-warn'],approved:['معت
 /* ---------- people (drivers + staff) ---------- */
 function people(){
  const D=drivers(),out=[];
- for(const [id,d] of Object.entries(D.drivers||{}))out.push({key:'d:'+id,id,kind:'سائق',name:d.name||'',code:d.code||'',position:'سائق توصيل'+(d.platform?' — '+d.platform:''),basic:num(d.basic),joined:d.joined||'',status:d.status||'نشط',nat:d.nat||'',phone:d.phone||'',exp:[d.licExp,d.eidExp,d.visaExp,d.lcExp,d.medExp].filter(Boolean).sort()[0]||''});
+ for(const [id,d] of Object.entries(D.drivers||{}))out.push({key:'d:'+id,id,kind:'سائق',name:d.name||'',code:d.code||'',position:'سائق توصيل'+(d.platform?' — '+d.platform:''),basic:num(d.basic),joined:d.joined||'',status:d.status||'نشط',nat:d.nat||'',phone:d.phone||'',exp:[d.licExp,d.eidExp,d.ppExp,d.visaExp,d.lcExp,d.medExp].filter(Boolean).sort()[0]||''});
  for(const [id,s] of Object.entries(H.staff))out.push({key:'s:'+id,id,kind:'موظف',name:s.name||'',code:s.code||'',position:s.position||'',basic:num(s.basic),joined:s.joined||'',status:s.status||'نشط',nat:s.nat||'',phone:s.phone||'',exp:[s.eidExp,s.visaExp,s.lcExp,s.medExp].filter(Boolean).sort()[0]||''});
  return out.sort((a,b)=>String(a.code).localeCompare(String(b.code),'en',{numeric:true}));
 }
@@ -102,10 +102,38 @@ function staffForm(id){
 
 /* advances */
 function advOutstanding(id,a){if(a.status!=='approved')return 0;if(!isDrv(a.emp))return num(a.amount)-num(a.repaid);const F=drivers().fines||{};let paid=0;for(let k=0;k<num(a.inst);k++){const f=F[`adv_${id}_${k}`];if(f&&f.status==='تم الخصم')paid+=num(f.amount)}return Math.max(0,num(a.amount)-paid)}
+/* السلف والخصومات المسجلة على السائقين (من وحدة السائقين: مستوردة أو مسجلة هناك) */
+const FL={y:today().slice(0,4),t:'',e:''};
+const FTN={traffic:'مخالفة مرورية',admin:'جزاء إداري',damage:'تلف / فقد',cash:'عجز تحصيل نقدي',advance:'سلفة',other:'خصم آخر',bonus:'مكافأة / حافز',allow:'بدل إضافي'};
+function drvItems(){
+ const D=drivers(),dr=D.drivers||{};
+ return Object.entries(D.fines||{}).map(([id,f])=>({id,...f,dname:dr[f.driverId]?.name||f.driverId,dcode:dr[f.driverId]?.code||''}))
+  .filter(f=>f.status!=='ملغاة'&&f.type!=='bonus'&&f.type!=='allow')
+  .filter(f=>!FL.y||String(f.month||f.date||'').startsWith(FL.y))
+  .filter(f=>!FL.t||(FL.t==='advance'?f.type==='advance':f.type!=='advance'))
+  .filter(f=>!FL.e||f.driverId===FL.e)
+  .sort((a,b)=>String(b.month||b.date).localeCompare(String(a.month||a.date))||String(a.dname).localeCompare(String(b.dname)));
+}
+function drvSection(){
+ const D=drivers(),it=drvItems(),adv=it.filter(f=>f.type==='advance'),ded=it.filter(f=>f.type!=='advance'),sum=a=>a.reduce((s,f)=>s+num(f.amount),0);
+ const open=it.filter(f=>(f.status||'مستحقة')==='مستحقة');
+ const years=[...new Set(Object.values(D.fines||{}).map(f=>String(f.month||f.date||'').slice(0,4)).filter(Boolean))].sort().reverse();
+ const by={};for(const f of it){const k=f.driverId;(by[k]=by[k]||{n:f.dname,c:f.dcode,a:0,d:0,o:0});if(f.type==='advance')by[k].a+=num(f.amount);else by[k].d+=num(f.amount);if((f.status||'مستحقة')==='مستحقة')by[k].o+=num(f.amount)}
+ const rows=Object.entries(by).sort((a,b)=>(b[1].a+b[1].d)-(a[1].a+a[1].d));
+ return `<div class="bar" style="margin-top:28px"><div class="grow"><h2>السلف والخصومات على السائقين</h2><p class="lead" style="margin:0">كل السلف والمخالفات والخصومات المسجلة في وحدة السائقين (ومنها بيانات 2026 المستوردة). التعديل بيكون من وحدة السائقين، قسم «المخالفات والخصومات».</p></div><button type="button" onclick="location.href='../drivers/#fines'">فتح المخالفات والخصومات</button></div>
+ <div class="bar"><select id="hrFy" aria-label="السنة"><option value="">كل السنين</option>${years.map(y=>`<option${FL.y===y?' selected':''}>${y}</option>`).join('')}</select>
+  <select id="hrFt" aria-label="النوع"><option value="">سلف وخصومات</option><option value="advance"${FL.t==='advance'?' selected':''}>السلف فقط</option><option value="ded"${FL.t==='ded'?' selected':''}>الخصومات فقط</option></select>
+  <select id="hrFe" aria-label="السائق"><option value="">كل السائقين</option>${Object.entries(D.drivers||{}).sort((a,b)=>String(a[1].code).localeCompare(String(b[1].code),'en',{numeric:true})).map(([id,d])=>`<option value="${esc(id)}"${FL.e===id?' selected':''}>${esc(d.code||'')} — ${esc(d.name||'')}</option>`).join('')}</select></div>
+ <div class="kpis"><div class="kpi"><b>${money(sum(adv))}</b><span>إجمالي السلف (${adv.length})</span></div><div class="kpi"><b>${money(sum(ded))}</b><span>إجمالي الخصومات (${ded.length})</span></div><div class="kpi${open.length?' hot':''}"><b>${money(sum(open))}</b><span>مستحقة لم تُخصم بعد (${open.length})</span></div></div>
+ ${rows.length&&!FL.e?`<h3>حسب السائق</h3><div class="scroll"><table class="stack"><thead><tr><th>السائق</th><th class="n">السلف</th><th class="n">الخصومات</th><th class="n">مستحقة لم تُخصم</th></tr></thead><tbody>${rows.map(([id,r])=>`<tr><td><button class="lnk" data-act="hrFe" data-id="${esc(id)}"><b>${esc(r.n)}</b></button><div class="sm">${esc(r.c)}</div></td><td class="n">${money(r.a)}</td><td class="n">${money(r.d)}</td><td class="n">${r.o?money(r.o):'—'}</td></tr>`).join('')}</tbody></table></div>`:''}
+ <h3>التفاصيل</h3>${it.length?`<div class="scroll"><table class="stack"><thead><tr><th>شهر الخصم</th><th>التاريخ</th><th>السائق</th><th>النوع</th><th>المرجع / ملاحظة</th><th>الحالة</th><th class="n">المبلغ</th></tr></thead><tbody>${it.slice(0,400).map(f=>`<tr><td>${esc(f.month||'')}</td><td>${esc(f.date||'')}</td><td><b>${esc(f.dname)}</b><div class="sm">${esc(f.dcode)}</div></td><td>${esc(FTN[f.type]||f.type)}</td><td class="sm">${esc([f.ref,f.note].filter(Boolean).join(' — ').slice(0,90))}</td><td><span class="pill ${(f.status||'مستحقة')==='مستحقة'?'p-warn':'p-ok'}">${esc(f.status||'مستحقة')}</span></td><td class="n">${money(f.amount)}</td></tr>`).join('')}</tbody></table></div>${it.length>400?`<p class="sm">يعرض 400 من ${it.length}: استخدم الفلتر.</p>`:''}`:'<div class="empty">لا توجد سلف أو خصومات بالفلتر ده</div>'}`;
+}
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='hrFy'){FL.y=t.value;draw()}else if(t.id==='hrFt'){FL.t=t.value;draw()}else if(t.id==='hrFe'){FL.e=t.value;draw()}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act=hrFe]');if(b){FL.e=b.dataset.id;draw();window.scrollTo(0,0)}});
 V.advances=()=>{
  const list=Object.entries(H.advances).map(([id,a])=>({id,...a})).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
  return `<div class="bar"><div class="grow"><h2>السلف</h2><p class="lead" style="margin:0">عند الموافقة على سلفة سائق تُقسَّم تلقائيًا إلى أقساط شهرية تظهر في رواتبه بوحدة السائقين</p></div><button class="pri" data-act="addAdv">+ طلب سلفة</button></div>
- ${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>الموظف</th><th class="n">المبلغ</th><th class="n">الأقساط</th><th>من شهر</th><th class="n">المتبقي</th><th>الحالة</th><th></th></tr></thead><tbody>${list.map(a=>{const p=P(a.emp),out=advOutstanding(a.id,a);return `<tr><td>${esc(a.date)}</td><td><b>${esc(p.name)}</b><div class="sm">${esc(a.reason||'')}</div></td><td class="n">${money(a.amount)}</td><td class="n">${a.inst} × ${money(num(a.amount)/num(a.inst||1))}</td><td>${esc(monthName(a.start))}</td><td class="n">${a.status==='approved'?`<div class="hb" style="grid-template-columns:1fr auto;margin:0"><div class="tr"><i class="g" style="width:${100-out/num(a.amount)*100}%"></i></div><em>${money(out)}</em></div>`:'—'}</td><td><span class="pill ${ST[a.status][1]}">${ST[a.status][0]}</span></td><td><div class="r">${a.status==='pending'?`<button class="lnk" data-act="advOk" data-id="${esc(a.id)}">موافقة</button><button class="lnk del" data-act="advNo" data-id="${esc(a.id)}">رفض</button>`:''}<button class="lnk" data-act="advPrint" data-id="${esc(a.id)}">نموذج</button></div></td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty">${ART.money(170)}لا توجد سلف بعد</div>`}`;
+ ${list.length?`<div class="scroll"><table class="stack"><thead><tr><th>التاريخ</th><th>الموظف</th><th class="n">المبلغ</th><th class="n">الأقساط</th><th>من شهر</th><th class="n">المتبقي</th><th>الحالة</th><th></th></tr></thead><tbody>${list.map(a=>{const p=P(a.emp),out=advOutstanding(a.id,a);return `<tr><td>${esc(a.date)}</td><td><b>${esc(p.name)}</b><div class="sm">${esc(a.reason||'')}</div></td><td class="n">${money(a.amount)}</td><td class="n">${a.inst} × ${money(num(a.amount)/num(a.inst||1))}</td><td>${esc(monthName(a.start))}</td><td class="n">${a.status==='approved'?`<div class="hb" style="grid-template-columns:1fr auto;margin:0"><div class="tr"><i class="g" style="width:${100-out/num(a.amount)*100}%"></i></div><em>${money(out)}</em></div>`:'—'}</td><td><span class="pill ${ST[a.status][1]}">${ST[a.status][0]}</span></td><td><div class="r">${a.status==='pending'?`<button class="lnk" data-act="advOk" data-id="${esc(a.id)}">موافقة</button><button class="lnk del" data-act="advNo" data-id="${esc(a.id)}">رفض</button>`:''}<button class="lnk" data-act="advPrint" data-id="${esc(a.id)}">نموذج</button></div></td></tr>`}).join('')}</tbody></table></div>`:`<div class="empty">${ART.money(170)}لا توجد طلبات سلف من الموارد البشرية بعد</div>`}${drvSection()}`;
 };
 function advForm(){
  const ym=today().slice(0,7);
