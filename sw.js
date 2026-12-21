@@ -1,6 +1,6 @@
 // ITEJAHAT ONE service worker: lets the app open and work offline.
 // Bump VERSION on every release so devices pick up the new files.
-const VERSION = 'itejahat-one-v2.6.0';
+const VERSION = 'itejahat-one-v2.6.1';
 const CORE = [
   './',
   './index.html',
@@ -9,6 +9,8 @@ const CORE = [
   './logo.png',
   './icon-192.png',
   './icon-512.png',
+  './icon-maskable-512.png',
+  './apple-touch-icon.png',
   './modules/drivers/index.html',
   './modules/finance/index.html',
   './modules/hr/index.html',
