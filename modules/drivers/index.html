@@ -657,7 +657,7 @@ function parseDoc(kind,text){
  const t=String(text||''),T=t.toUpperCase(),dates=ocrDates(t),f={};
  const EXP=/EXPIRY|EXPIRES|EXPIRATION|EXP\.?\s*DATE|VALID\s*(UNTIL|TILL|THRU|TO)|DATE\s*OF\s*EXPIRY|انتهاء|الانتهاء|صالحة حتى/;
  const all=dates.map(d=>d.iso).sort();
- const exp=nearDate(t,EXP,dates)||all[all.length-1]||'';
+ const lab=nearDate(t,EXP,dates),exp=all.length?(lab&&lab>=all[all.length-1]?lab:all[all.length-1]):'';
  const mrz=parseMRZ(t);
  if(kind==='eid'){
   const e=T.replace(/[ \u00a0]/g,'').match(/784[-–]?\d{4}[-–]?\d{7}[-–]?\d/);
@@ -716,17 +716,35 @@ async function imgPrep(blob,max,type,q){
  return new Promise(r=>c.toBlob(r,type,q));
 }
 let TW=null;
-async function ocrTess(img){
+async function ocrTess(img,psm){
  await loadJs('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
- if(!TW)TW=Tesseract.createWorker('eng');const w=await TW;const {data}=await w.recognize(img);return data.text;
+ if(!TW)TW=Tesseract.createWorker('eng');const w=await TW;await w.setParameters({tessedit_pageseg_mode:psm||'3'});const {data}=await w.recognize(img);return data.text;
+}
+// تجهيز الصورة للقراءة: تدوير، تكبير الصور الصغيرة (واتساب)، رمادي وتباين أعلى
+async function ocrPrep(blob,rot){
+ const bmp=await createImageBitmap(blob),L=Math.max(bmp.width,bmp.height),k=Math.min(3,2400/L);
+ const w=Math.round(bmp.width*k),h=Math.round(bmp.height*k),c=document.createElement('canvas'),sw=rot%180!==0;c.width=sw?h:w;c.height=sw?w:h;
+ const x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/180);x.imageSmoothingQuality='high';x.drawImage(bmp,-w/2,-h/2,w,h);
+ const im=x.getImageData(0,0,c.width,c.height),d=im.data;let lo=255,hi=0;const g=new Uint8Array(d.length/4);
+ for(let i=0,j=0;i<d.length;i+=4,j++){const v=(d[i]*.3+d[i+1]*.59+d[i+2]*.11)|0;g[j]=v}
+ const hist=new Array(256).fill(0);for(const v of g)hist[v]++;let acc=0;const n=g.length;for(let v=0;v<256;v++){acc+=hist[v];if(acc>n*.01){lo=v;break}}acc=0;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>n*.01){hi=v;break}}
+ const sc=255/Math.max(1,hi-lo);for(let i=0,j=0;i<d.length;i+=4,j++){const v=Math.max(0,Math.min(255,(g[j]-lo)*sc));d[i]=d[i+1]=d[i+2]=v}
+ x.setTransform(1,0,0,1,0,0);x.putImageData(im,0,0);return new Promise(r=>c.toBlob(r,'image/png'));
+}
+async function ocrBest(kind,img,say){
+ const sc=f=>Object.keys(f).length;let best={f:{},t:''};
+ const tries=[[0,'3'],[90,'3'],[270,'3'],[180,'3'],[0,'11']];
+ for(let i=0;i<tries.length;i++){const [rot,psm]=tries[i];if(i&&say)say(`⏳ بجرّب اتجاه تاني للصورة (${i+1}/${tries.length})…`);
+  const t=await ocrTess(await ocrPrep(img,rot),psm),f=parseDoc(kind,t);if(sc(f)>sc(best.f)||(!best.t.trim()&&t.trim()))best={f,t};if(sc(best.f)>=3)break}
+ return best;
 }
 const DOCF={eid:'name (English), eidNo (784-XXXX-XXXXXXX-X), nat (nationality in Arabic, e.g. باكستان), dob, eidExp',lic:'name, licNo, nat (Arabic), licExp',visa:'visaFile (UID or file number), visaExp',lc:'molId (Personal No, digits only), lcExp',med:'medNo (card number), medExp'};
-async function docRead(kind,img){
+async function docRead(kind,img,say){
  if(mode==='db'){try{const sm=await self.claude.use('sample');const lim=sm&&await sm.limits();if(sm&&lim&&lim.images){
   const v=await sm.json(`You read a UAE document image of type "${DOCN[kind]}". Return ONLY a JSON object with these keys when visible: ${DOCF[kind]}. Dates as YYYY-MM-DD. Omit keys you cannot read with confidence. No other text.`,{images:[img],modelTier:'default'});
   if(v&&typeof v==='object'){const o={};for(const [a,b] of Object.entries(v))if(typeof b==='string'&&b.trim())o[a]=b.trim();return {f:o,by:'Claude'}}
  }}catch(e){}}
- return {f:parseDoc(kind,await ocrTess(await imgPrep(img,2200,'image/png'))),by:'OCR'};
+ const b=await ocrBest(kind,img,say);return {f:b.f,by:'OCR',text:b.t};
 }
 let DOCP={};
 const DLAB={name:'الاسم',eidNo:'رقم الهوية',nat:'الجنسية',dob:'تاريخ الميلاد',eidExp:'انتهاء الهوية',licNo:'رقم الرخصة',licExp:'انتهاء الرخصة',visaFile:'رقم ملف الإقامة',visaExp:'انتهاء الإقامة',molId:'الرقم الشخصي (MOL)',lcExp:'انتهاء بطاقة العمل',medNo:'رقم بطاقة التأمين',medExp:'انتهاء التأمين'};
@@ -741,12 +759,12 @@ async function docPick(kind,file){
   const keep=isPdf?file:await imgPrep(file,1600,'image/jpeg',.82);
   DOCP[kind]={blob:keep,name:file.name};
   say('⏳ جاري قراءة البيانات… (أول مرة قد تأخذ دقيقة)');
-  const {f:got,by}=await docRead(kind,img),done=[];
+  const {f:got,by,text}=await docRead(kind,img,say),done=[];
   for(const [k,v] of Object.entries(got)){const el=f.elements[k];if(!el||!v)continue;
    const val=el.type==='date'?(/^\d{4}-\d{2}-\d{2}$/.test(v)?v:''):v;if(!val)continue;
    if(el.value&&el.value!==val&&!/Exp$/.test(k)){done.push(`${DLAB[k]||k}: «${esc(val)}» (لم أغيّر الموجود)`);continue}
    el.value=val;el.style.background='#fff7d6';done.push(`${DLAB[k]||k}: <b>${esc(val)}</b>`)}
-  say(done.length?`✅ قُرئ (${by}) — راجع الحقول المظلّلة قبل الحفظ:<br>${done.join(' · ')}`:'⚠️ اتحفظت الصورة لكن ماقدرتش أقرا بيانات منها. اكتبها بإيدك أو جرّب صورة أوضح.');
+  say(done.length?`✅ قُرئ (${by}) — راجع الحقول المظلّلة قبل الحفظ:<br>${done.join(' · ')}`:`⚠️ اتحفظت الصورة لكن ماقدرتش أطلع منها بيانات. صوّر المستند مفرود وقريب وفي نور كويس (من غير فلاش)، أو ارفع PDF من الماسح، أو اكتب البيانات بإيدك.${text&&text.trim()?`<details><summary>النص اللي اتقرا</summary><pre style="white-space:pre-wrap;font-size:12px;max-height:160px;overflow:auto">${esc(text.slice(0,1500))}</pre></details>`:''}`);
  }catch(e){DOCP[kind]=DOCP[kind]||null;say('<span class="p-bad">تعذرت قراءة الملف. لو صورة آيفون (HEIC) حوّلها لـ JPG، أو أدخل البيانات بإيدك.</span>')}
 }
 const docLink=(did,k,lbl='عرض')=>{const m=S.drivers[did]?.docs?.[k];if(!m)return '';return m.asset?`<a href="/_blob/${encodeURIComponent(m.asset)}" target="_blank" rel="noopener">${lbl}</a>`:`<button type="button" class="lnk" data-act="docOpen" data-id="${esc(did)}" data-k="${k}">${lbl}</button>`};
