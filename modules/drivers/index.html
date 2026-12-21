@@ -385,14 +385,16 @@ function payroll(ym){
   for(const x of sales){const q=csState(x,ym);if(q.out){out=true;bOut=Math.max(bOut,num(x.basicOut))}if(q.inst>0){car+=q.inst;cs.push([x.id,q.inst])}}
   if(d.status==='مستقيل'&&!s.orders&&!my.length&&!(s.P||s.A)&&!car)continue;
   const basic=sales.length?(out?bOut:(num(sales[0].basicIn)||num(d.basic))):num(d.basic),rate=d.rate!==''&&d.rate!=null?num(d.rate):d.dtype==='own'&&c.rateOwn!==''&&c.rateOwn!=null?num(c.rateOwn):num(c.rate);
+  const daily=c.payMode==='daily',paidDays=(s.P||0)+(s.O||0)+(s.S||0)+(c.paidLeave==='yes'?(s.L||0):0);
+  if(daily&&!paidDays&&!my.length&&!car)continue;
   const unpaid=s.A+(c.paidLeave==='yes'?0:s.L);
-  const absDed=c.absDeduct==='yes'?basic/num(c.absBase||30)*unpaid:0;
+  const absDed=daily?0:c.absDeduct==='yes'?basic/num(c.absBase||30)*unpaid:0;
   const comm=s.orders*rate;
   const plus=my.filter(f=>FT[f.type]?.s>0).reduce((a,f)=>a+num(f.amount),0);
   const adv=my.filter(f=>f.type==='advance').reduce((a,f)=>a+num(f.amount),0);
   const ded=my.filter(f=>FT[f.type]?.s<0&&f.type!=='advance').reduce((a,f)=>a+num(f.amount),0);
   const target=num(d.target||c.target);
-  rows.push({d,s,basic,rate,comm,plus,adv,ded,absDed,unpaid,target,car,cs,out,pct:target?s.orders/target:0,net:basic+comm+plus-absDed-ded-adv-car});
+  const monthly=basic;rows.push({d,s,basic:daily?+(monthly/30*paidDays).toFixed(2):basic,monthly,rate,comm,plus,adv,ded,absDed,unpaid,target,car,cs,out,pct:target?s.orders/target:0,net:(daily?+(monthly/30*paidDays).toFixed(2):basic)+comm+plus-absDed-ded-adv-car});
  }
  return rows;
 }
@@ -576,7 +578,7 @@ V.payroll=()=>{
  <div class="bar">${monthBar()}<span class="pill ${closed?'p-ok':'p-warn'}">${closed?'معتمد ومغلق':'مسودة مفتوحة'}</span><span class="grow"></span>
  ${closed?'<button data-act="reopen">إعادة فتح الشهر</button>':'<button class="acc" data-act="approve">اعتماد وإغلاق الشهر</button>'}
  <button class="pri" data-act="exportPay">كشف الرواتب Excel</button><button data-act="slips">كشوف رواتب للطباعة</button></div>
- ${closed?`<div class="note">اعتُمد هذا الشهر في ${esc(when)}. الأرقام أدناه مجمّدة كما اعتُمدت، والحضور والخصومات مقفلة. إعادة الفتح تعيد الحساب من البيانات الحالية.</div>`:`<div class="note">خصم الغياب: ${c.absDeduct==='yes'?`الأساسي ÷ ${esc(c.absBase)} × أيام الغياب${c.paidLeave==='yes'?'':' والإجازة غير المدفوعة'}`:'غير مفعّل'}. البنود الملغاة لا تُحتسب. عند الاعتماد تُقفل التعديلات وتتحول البنود المستحقة إلى «تم الخصم».</div>`}
+ ${closed?`<div class="note">اعتُمد هذا الشهر في ${esc(when)}. الأرقام أدناه مجمّدة كما اعتُمدت، والحضور والخصومات مقفلة. إعادة الفتح تعيد الحساب من البيانات الحالية.</div>`:c.payMode==='daily'?`<div class="note">الراتب يومي: (الأساسي الشهري ÷ 30) × أيام العمل والراحة المسجلة في الحضور. أيام الغياب والأيام غير المسجلة لا تُحتسب. البنود الملغاة لا تُحتسب، وعند الاعتماد تُقفل التعديلات.</div>`:`<div class="note">خصم الغياب: ${c.absDeduct==='yes'?`الأساسي ÷ ${esc(c.absBase)} × أيام الغياب${c.paidLeave==='yes'?'':' والإجازة غير المدفوعة'}`:'غير مفعّل'}. البنود الملغاة لا تُحتسب. عند الاعتماد تُقفل التعديلات وتتحول البنود المستحقة إلى «تم الخصم».</div>`}
  ${rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>السائق</th><th class="n">حضور</th><th class="n">غياب</th><th class="n">طلبات</th><th class="n">الهدف %</th><th class="n">الأساسي</th><th class="n">عمولة الطلبات</th><th class="n">مكافآت</th><th class="n">خصم غياب</th><th class="n">مخالفات وخصومات</th><th class="n">سلف</th><th class="n">قسط السيارة</th><th class="n">الصافي</th></tr></thead><tbody>
  ${rows.map(r=>`<tr><td><button class="lnk" data-act="statement" data-id="${esc(r.id)}"><b>${esc(r.name)}</b></button><div class="sm">${esc(r.code)}${r.src==='out'?' · <span class="pill p-ok">أوت سورس</span>':''}</div></td><td class="n">${r.P}</td><td class="n">${r.unpaid}</td><td class="n">${fm(r.orders)}</td><td class="n">${r.target?`<span class="${r.pct>=1?'p-ok':r.pct<.6?'p-bad':''}">${fm(r.pct*100)}%</span>`:'—'}</td><td class="n">${money(r.basic)}</td><td class="n">${money(r.comm)}</td><td class="n">${money(r.plus)}</td><td class="n">${money(r.absDed)}</td><td class="n">${money(r.ded)}</td><td class="n">${money(r.adv)}</td><td class="n">${num(r.car)?money(r.car):''}</td><td class="n"><b>${money(r.net)}</b></td></tr>`).join('')}
  </tbody><tfoot><tr><td>الإجمالي (${rows.length})</td><td></td><td></td><td class="n">${fm(T.orders)}</td><td></td><td class="n">${money(T.basic)}</td><td class="n">${money(T.comm)}</td><td class="n">${money(T.plus)}</td><td class="n">${money(T.absDed)}</td><td class="n">${money(T.ded)}</td><td class="n">${money(T.adv)}</td><td class="n">${money(T.car)}</td><td class="n">${money(T.net)}</td></tr></tfoot></table></div>`:`<div class="empty">${ART.money(170)}لا يوجد سائقون</div>`}`;
@@ -1250,6 +1252,7 @@ V.setup=()=>{
   <label>بدل الوقود اليومي لسيارة سيدان<input type="number" step="0.01" name="fuelSedan" value="${esc(c.fuelSedan)}"></label>
   <label>طريقة احتساب الوقود<select name="fuelMode"><option value="allowance"${c.fuelMode!=='entries'?' selected':''}>بدل يومي + زيادات (قسم بدل الوقود)</option><option value="entries"${c.fuelMode==='entries'?' selected':''}>فواتير وقود لكل مركبة (قسم المركبات)</option></select></label>
   <label>هدف الطلبات الشهري الافتراضي<input type="number" name="target" value="${esc(c.target)}"></label>
+  <label>طريقة احتساب الراتب<select name="payMode"><option value="monthly"${c.payMode!=='daily'?' selected':''}>شهري ثابت (يُخصم الغياب)</option><option value="daily"${c.payMode==='daily'?' selected':''}>يومي: (الراتب ÷ 30) × أيام العمل والراحة</option></select></label>
   <label>خصم أيام الغياب من الأساسي<select name="absDeduct"><option value="yes"${c.absDeduct==='yes'?' selected':''}>نعم</option><option value="no"${c.absDeduct!=='yes'?' selected':''}>لا</option></select></label>
   <label>قسمة الراتب اليومي على<input type="number" name="absBase" value="${esc(c.absBase)}"></label>
   <div class="sep">أوزان تقييم الأداء (المجموع يُحوَّل إلى 100)</div>
