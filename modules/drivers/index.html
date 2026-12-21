@@ -1020,12 +1020,19 @@ const safeId=s=>String(s).replace(/[^A-Za-z0-9_\-]/g,'').slice(0,120);
 const TF={rows:null,headers:[],file:'',plate:'',date:'',amount:'',ref:'',desc:'',month:''};
 async function readTraffic(file){
  if(!self.XLSX){toast('مكتبة Excel لم تُحمّل بعد');return}
- try{const wb=XLSX.read(await file.arrayBuffer(),{cellDates:true});const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:true});
+ try{const wb=XLSX.read(await file.arrayBuffer(),{cellDates:true});const sh=wb.SheetNames.map(n=>wb.Sheets[n]).find(s=>XLSX.utils.sheet_to_json(s,{header:1,defval:''}).some(r=>r.some(c=>/plate|لوحة/i.test(String(c)))))||wb.Sheets[wb.SheetNames[0]];
+  const aoa=XLSX.utils.sheet_to_json(sh,{header:1,defval:'',raw:true});
+  // كشوف RTA/شرطة دبي فيها سطور ملخص قبل العناوين: نبحث عن سطر العناوين الحقيقي
+  let hi=aoa.findIndex(r=>r.some(c=>/plate|لوحة/i.test(String(c)))&&r.some(c=>/date|تاريخ/i.test(String(c))));if(hi<0)hi=0;
+  const H=aoa[hi].map((h,i)=>String(h||'').trim()||('col'+i));
+  let rows=aoa.slice(hi+1).filter(r=>r.some(c=>String(c).trim()!=='')).map(r=>Object.fromEntries(H.map((h,i)=>[h,r[i]??''])));
+  const pc=H.find(h=>/plate.?code|رمز اللوحة|كود اللوحة/i.test(h)),pn=H.find(h=>/plate.?(no|num)|رقم اللوحة/i.test(h));
+  if(pc&&pn)rows=rows.map(r=>({...r,[pn]:(String(r[pc]||'').trim()+' '+String(r[pn]||'').trim()).trim()}));
   if(!rows.length){toast('الملف فارغ');return}
   TF.rows=rows;TF.file=file.name;TF.headers=Object.keys(rows[0]);
   const g=re=>TF.headers.find(x=>re.test(String(x)))||'';
-  TF.plate=g(/plate|لوحة|اللوحة|رقم المركبة/i);TF.date=g(/date|التاريخ|تاريخ/i);TF.amount=g(/amount|fine.?amount|value|المبلغ|القيمة|قيمة/i);
-  TF.ref=g(/ticket|fine.?no|fine.?number|violation.?no|رقم المخالفة|ref/i);TF.desc=g(/desc|type|violation|المخالفة|الوصف|نوع/i);
+  TF.plate=g(/plate.?(no|num)|رقم اللوحة/i)||g(/plate|لوحة|اللوحة|رقم المركبة/i);TF.date=g(/date|التاريخ|تاريخ/i);TF.amount=g(/fee|fine.?amount|^amount|المبلغ|القيمة|قيمة/i)||g(/amount|value/i);
+  TF.ref=g(/ticket.?(no|num)|fine.?no|fine.?number|violation.?no|رقم المخالفة|ref/i);TF.desc=g(/terms|desc|violation|المخالفة|الوصف|نوع/i);
   if(TF.desc===TF.ref)TF.desc='';
   render();
  }catch(e){toast('تعذرت قراءة الملف')}
