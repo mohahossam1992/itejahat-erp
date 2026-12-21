@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ITEJAHAT ONE</title>
+<meta name="description" content="ITEJAHAT ONE: نظام إدارة السائقين والأسطول والرواتب لشركة اتجاهات لخدمات التوصيل">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1f4b">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#070f26);--panel:light-dark(#f3f6fc,#0f1d42);--line:light-dark(#dde3ef,#22335f);--ink:light-dark(#0d1a33,#e8edf8);--mute:light-dark(#5a6680,#9fb0d4);--band:#0b1f4b;--acc:#e0115f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Arabic",Tahoma,sans-serif}
+header{background:var(--band);color:#fff}
+.in{max-width:1100px;margin:auto;padding:0 16px}
+header .in{padding-block:40px 56px;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:flex-end}
+h1{margin:0;font-size:clamp(32px,6vw,52px);line-height:1.05}
+header p{margin:8px 0 0;color:#b9c6e6;max-width:52ch}
+button{font:inherit;font-weight:600;border-radius:10px;padding:10px 18px;min-height:44px;cursor:pointer;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff}
+main{padding:32px 16px 60px}
+.mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:-56px}
+.mod{display:block;text-decoration:none;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:0 10px 30px rgba(11,31,75,.12)}
+a.mod:hover,a.mod:focus-visible{border-color:var(--acc);outline:none}
+.mod h2{margin:0 0 6px;font-size:22px}
+.mod p{margin:0;color:var(--mute);font-size:15px}
+.mod .st{display:flex;gap:18px;margin-top:16px;flex-wrap:wrap}
+.mod .st b{display:block;font-size:26px;line-height:1.1}
+.mod .st span{font-size:13px;color:var(--mute)}
+.soon{opacity:.6;box-shadow:none}
+.tag{display:inline-block;font-size:12px;padding:2px 10px;border-radius:99px;background:var(--panel);color:var(--mute);margin-bottom:8px}
+.live{background:var(--acc);color:#fff}
+.foot{margin-top:28px;color:var(--mute);font-size:14px;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<header><div class="in">
+ <div><h1>ITEJAHAT ONE</h1><p>نظام اتجاهات لخدمات التوصيل لإدارة السائقين والأسطول والرواتب. يعمل من المتصفح أو كتطبيق مثبت على الجهاز، وبياناتك تبقى على جهازك.</p></div>
+ <button id="install" hidden>تثبيت على الجهاز</button>
+</div></header>
+<main class="in">
+ <div class="mods">
+  <a class="mod" href="modules/drivers/">
+   <span class="tag live">يعمل</span>
+   <h2>متابعة السائقين</h2>
+   <p>الحضور والطلبات، استيراد تقارير المنصات، المخالفات والسلف، المركبات والوقود، تقييم الأداء، الرواتب واعتمادها، وانتهاء المستندات.</p>
+   <div class="st" id="drvStats"></div>
+  </a>
+  <div class="mod soon"><span class="tag">قريبًا</span><h2>المالية والمحاسبة</h2><p>المصروفات والإيرادات حسب المنصة، والتسويات البنكية، وتقارير الربحية.</p></div>
+  <div class="mod soon"><span class="tag">قريبًا</span><h2>الموارد البشرية</h2><p>العقود، نماذج السلف والتسليم، الإنذارات والجزاءات.</p></div>
+ </div>
+ <p class="foot">البيانات محفوظة في هذا المتصفح على هذا الجهاز ولا تُرفع إلى GitHub. خذ نسخة احتياطية دورية من «الإعدادات» داخل كل وحدة. الإصدار 1.1.0</p>
+</main>
+<script>
+{
+ const el=document.getElementById('drvStats');
+ try{
+  const S=JSON.parse(localStorage.getItem('itejahat-drivers-v1')||'null');
+  if(S&&S.drivers){
+   const ds=Object.values(S.drivers).filter(d=>d.status!=='مستقيل');
+   const t=new Date();t.setHours(0,0,0,0);
+   const soon=ds.flatMap(d=>[d.licExp,d.eidExp,d.visaExp,d.lcExp,d.medExp]).filter(Boolean).filter(x=>{const [y,m,dd]=x.split('-').map(Number);return (new Date(y,m-1,dd)-t)/864e5<=30}).length;
+   const p=n=>String(n).padStart(2,'0'),ym=t.getFullYear()+'-'+p(t.getMonth()+1);
+   let o=0;for(const a of Object.values(S.att||{}))if(a.ym===ym)for(const x of Object.values(a.days||{}))o+=Number(x.o)||0;
+   const items=[[ds.length,'سائق'],[o.toLocaleString('en-US'),'طلب هذا الشهر'],[soon,'مستند ينتهي خلال 30 يومًا']];
+   for(const [v,l] of items){const d=document.createElement('div');const b=document.createElement('b');b.textContent=v;const s=document.createElement('span');s.textContent=l;d.append(b,s);el.append(d)}
+  }
+ }catch(e){}
+ let ev=null;const btn=document.getElementById('install');
+ addEventListener('beforeinstallprompt',e=>{e.preventDefault();ev=e;btn.hidden=false});
+ btn.addEventListener('click',async()=>{if(!ev)return;ev.prompt();await ev.userChoice;ev=null;btn.hidden=true});
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>

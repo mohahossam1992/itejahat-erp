@@ -1,0 +1,17 @@
+{
+  "name": "ITEJAHAT ONE - اتجاهات لخدمات التوصيل",
+  "short_name": "ITEJAHAT ONE",
+  "description": "نظام إدارة السائقين والأسطول والرواتب لشركة اتجاهات لخدمات التوصيل",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0b1f4b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
