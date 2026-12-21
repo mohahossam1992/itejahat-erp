@@ -1,6 +1,6 @@
 // ITEJAHAT ONE service worker: lets the app open and work offline.
 // Bump VERSION on every release so devices pick up the new files.
-const VERSION = 'itejahat-one-v2.0.0';
+const VERSION = 'itejahat-one-v2.0.1';
 const CORE = [
   './',
   './index.html',
@@ -38,7 +38,7 @@ self.addEventListener('fetch', e => {
   const sameOrigin = new URL(req.url).origin === location.origin;
   if (sameOrigin) {
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then(res => { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); return res; })
         .catch(() => caches.match(req).then(r => r || caches.match('./index.html')))
     );
